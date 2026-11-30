@@ -79,7 +79,19 @@ EXPO_PUBLIC_API_URL=https://<your-project>.vercel.app
 EXPO_PUBLIC_API_KEY=<the APP_API_KEY value>
 ```
 
-or, without rebuilding, in the app: **Moi → Serveur → Modifier**, then *Tester et enregistrer*.
+or, without rebuilding, in the app: **Moi → Serveur → Modifier**, then *Tester et enregistrer*. Without `EXPO_PUBLIC_API_URL`, the app uses `DEFAULT_API_URL` from `mobile/src/config.ts`.
+
+### 7. Web app (optional)
+
+A phone without a store build (an iPhone without an Apple Developer account, a friend's phone) can use the web version: same code, served as a static site by a second Vercel project.
+
+1. Vercel → **Add New → Project** → the same repository, **Root Directory `mobile`**. Everything else comes from `mobile/vercel.json` (build `npm run build:web`, output `dist`).
+2. Deploy, then open the address in Safari on the iPhone: **Share → Add to Home Screen**. The app opens full screen, with its icon.
+3. In the app: **Moi → Serveur**, enter the access key once (the home-screen app keeps its own storage, separate from Safari).
+
+Do not put `EXPO_PUBLIC_API_KEY` in this project: everything in a web build is public, so the key would be readable by anyone who opens the site. Each person enters it in the app instead.
+
+Barcodes are read by ZXing compiled to WebAssembly (`barcode-detector`, used by expo-camera when the browser has no `BarcodeDetector`, which is the case of Safari). `scripts/copy-zxing-wasm.mjs` copies the `.wasm` file into `public/` at build time so the site serves it itself instead of a CDN. Each project only redeploys when its own folder changes (`ignoreCommand` in both `vercel.json` files).
 
 ### Moving an existing home-server database (optional)
 

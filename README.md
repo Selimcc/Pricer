@@ -78,6 +78,10 @@ Scan the QR code with Expo Go; the phone and the PC must be on the same Wi-Fi. T
 
 Either way, put the address and the access key (`APP_API_KEY`) in `mobile/.env`, or in the app: **Moi → Serveur → Modifier**. Online, every request must carry `X-Pricer-Key`; at home, only those coming through the tunnel.
 
+**Web version (iPhone without the App Store)**
+
+The same app also runs in a browser (react-native-web). Deployed as a second Vercel project with `mobile` as root directory, it opens in Safari and installs from **Share → Add to Home Screen**, full screen with its own icon. Barcodes are read by ZXing compiled to WebAssembly (Safari has no `BarcodeDetector`), served by the site itself. Locally: `cd mobile && npm run web`. Details in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#7-web-app-optional).
+
 ## Tests
 
 ```bash

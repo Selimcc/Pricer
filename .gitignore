@@ -16,3 +16,6 @@ uploads/
 .vercel/
 .env.local
 .venv/
+
+# Version web : copié depuis node_modules au build (scripts/copy-zxing-wasm.mjs)
+mobile/public/zxing_reader.wasm
