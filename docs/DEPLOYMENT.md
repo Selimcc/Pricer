@@ -56,7 +56,7 @@ Open `https://<your-project>.vercel.app/health`:
 
 ```json
 {"status": "ok", "hosting": "vercel", "photos": "vercel_blob", "receipts": "ocrspace",
- "database": "ok", "postgis": "3.x", "schema": "ok", "version": "0.8.0"}
+ "database": "ok", "postgis": "3.x", "schema": "ok", "version": "0.9.0"}
 ```
 
 `/docs` (API reference) and `/dashboard` stay open; the dashboard asks for the access key once.
@@ -83,15 +83,32 @@ or, without rebuilding, in the app: **Moi → Serveur → Modifier**, then *Test
 
 ### 7. Web app (optional)
 
-A phone without a store build (an iPhone without an Apple Developer account, a friend's phone) can use the web version: same code, served as a static site by a second Vercel project.
+A phone without a store build (an iPhone without an Apple Developer account, a friend's phone) can use the web version: same code, served as a static site by a second Vercel project. Live: https://pricer.selim.ovh.
 
 1. Vercel → **Add New → Project** → the same repository, **Root Directory `mobile`**. Everything else comes from `mobile/vercel.json` (build `npm run build:web`, output `dist`).
-2. Deploy, then open the address in Safari on the iPhone: **Share → Add to Home Screen**. The app opens full screen, with its icon.
-3. In the app: **Moi → Serveur**, enter the access key once (the home-screen app keeps its own storage, separate from Safari).
+2. Deploy and open the address on the phone. On first launch the app asks for the access key; on an iPhone it first explains how to install it (Safari 26: **⋯ → Share → Add to Home Screen**; older versions: **Share → Add to Home Screen**), because the home-screen app keeps its own storage, separate from Safari. Android browsers get an **Install** button on the home screen.
 
-Do not put `EXPO_PUBLIC_API_KEY` in this project: everything in a web build is public, so the key would be readable by anyone who opens the site. Each person enters it in the app instead.
+Do not put `EXPO_PUBLIC_API_KEY` in this project: everything in a web build is public, so the key would be readable by anyone who opens the site. Each person enters it once in the app.
 
-Barcodes are read by ZXing compiled to WebAssembly (`barcode-detector`, used by expo-camera when the browser has no `BarcodeDetector`, which is the case of Safari). `scripts/copy-zxing-wasm.mjs` copies the `.wasm` file into `public/` at build time so the site serves it itself instead of a CDN. Each project only redeploys when its own folder changes (`ignoreCommand` in both `vercel.json` files).
+**Custom domain.** Vercel → the web project → **Settings → Domains → Add** `pricer.your-domain.com`, then at the DNS provider a `CNAME` record `pricer` → the target Vercel shows. On Cloudflare, keep it **DNS only** (grey cloud) so Vercel can issue the certificate. Link previews (WhatsApp, iMessage) use the project's production domain (`VERCEL_PROJECT_PRODUCTION_URL`, the shortest custom domain); set `SITE_URL` in the project to force another one.
+
+**What the build does** (`scripts/build-web.mjs`):
+
+- copies the ZXing WebAssembly reader into `public/`, so the site serves it itself instead of a CDN;
+- exports the app with Expo (react-native-web);
+- writes the site address into the link-preview tags of `index.html` (Open Graph, `og-image.png`);
+- generates a service worker with Workbox: the app itself (code, fonts, icons, barcode reader, 2.7 MB) is kept on the phone, API reads go to the network first and fall back after 6 s to the last answer (kept 7 days; searches around a position are grouped by ~1 km cells), product photos are cached for 30 days. A new deployment does not replace the running version: the app shows *Une nouvelle version de Pricer est prête* with an update button.
+
+**How the web version behaves**
+
+- *Scanner*: the browser's `BarcodeDetector` when it exists (Chrome on Android), otherwise ZXing in WebAssembly (Safari), on a band across the middle of the HD video, about 6 times a second. The torch button only appears when the camera supports it.
+- *Photos*: the phone's own camera app, at full resolution, through a file input (`capture` for price labels). The browser shrinks the picture (1,200 to 2,200 px depending on its use), turns it upright and re-encodes it, which also strips its metadata, before sending.
+- *Offline*: the app starts without network and shows the last prices viewed. A price reported without network is kept on the phone (up to 20, with its photo when storage allows) and sent automatically when the network comes back, with the time it was seen in the store (accepted up to 72 h later) and an identifier so a retry never creates a duplicate.
+- *Location*: when it is refused, the app asks for a city or postcode (IGN Géoplateforme geocoder, called from the phone); the GPS position is shown as a city name.
+- *Back button*: the browser's back button (or Android's back gesture) closes the open sheet or screen instead of leaving the app.
+- *Errors*: crashes and unexpected errors are sent to `POST /client-errors` (20 an hour per device, kept 30 days) and listed in `/dashboard` under *Erreurs de l'app*.
+
+Tests: `python e2e/webapp_test.py` runs the production build in Chrome with a fake camera, a mocked API and a mocked geocoder (about 65 checks, also run by CI). Each project only redeploys when its own folder changes (`ignoreCommand` in both `vercel.json` files).
 
 ### Moving an existing home-server database (optional)
 
@@ -233,3 +250,6 @@ All settings are environment variables (Vercel: Settings → Environment Variabl
 | `OVERPASS_URLS` | auto | OpenStreetMap store servers, tried in order (comma-separated). Auto: the dresel.systems and private.coffee mirrors (both in the EU) on Vercel, a server that just failed being tried last for 10 minutes (overpass-api.de blocks part of AWS), overpass-api.de first at home. |
 | `PRICE_MAX_AGE_DAYS` | `120` | Oldest price shown as current. |
 | `MAX_CONTRIBUTIONS_PER_HOUR` / `MAX_RECEIPTS_PER_HOUR` | `40` / `20` | Per-device limits, counted in the database. |
+| `OFFLINE_MAX_AGE_HOURS` | `72` | Oldest price accepted from an offline report (`observed_at`). |
+| `MAX_CLIENT_ERRORS_PER_HOUR` / `CLIENT_ERRORS_KEEP_DAYS` | `20` / `30` | App error reports: per-device limit, retention (nightly cleanup). |
+| `SITE_URL` (web project) | production domain | Address written into the web app's link-preview tags. |
