@@ -12,7 +12,7 @@ import { useApp } from "../state";
 import { colors, fonts, space, type } from "../theme";
 import { Button, EmptyState, IconButton } from "../ui";
 
-export function ScannerScreen({ mode }: { mode: "lookup" | "list" }) {
+export function ScannerScreen({ mode }: { mode: "lookup" | "list" | "deal" }) {
   const { replace, pop, userId, showToast, bumpList } = useApp();
   const [permission, requestPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false);
@@ -38,6 +38,10 @@ export function ScannerScreen({ mode }: { mode: "lookup" | "list" }) {
 
     if (mode === "lookup") {
       replace({ name: "product", ean: code });
+      return;
+    }
+    if (mode === "deal") {
+      replace({ name: "product", ean: code, intent: "deal" });
       return;
     }
     try {
@@ -82,7 +86,7 @@ export function ScannerScreen({ mode }: { mode: "lookup" | "list" }) {
       <BarcodeCamera style={StyleSheet.absoluteFill} torch={torch} onTorchAvailable={setTorchAvailable} onScan={onScan} />
       <View style={[styles.top, { paddingTop: insets.top + space.sm }]}>
         <IconButton icon="close" label="Fermer le scanner" tone="glass" onPress={pop} />
-        <Text style={styles.title}>{mode === "list" ? "Ajouter à ma liste" : "Scanner un produit"}</Text>
+        <Text style={styles.title}>{mode === "list" ? "Ajouter à ma liste" : mode === "deal" ? "Date courte" : "Scanner un produit"}</Text>
         {torchAvailable ? (
           <IconButton
             icon={torch ? "flash" : "flash-outline"}
@@ -112,7 +116,9 @@ export function ScannerScreen({ mode }: { mode: "lookup" | "list" }) {
               ? added > 0
                 ? `${added} produit${added > 1 ? "s" : ""} ajouté${added > 1 ? "s" : ""}. Continue ou termine.`
                 : "Scanne les produits un par un, ils s'ajoutent à ta liste."
-              : "Vise le code-barres, la recherche part toute seule.")}
+              : mode === "deal"
+                ? "Scanne le produit à date courte : tu indiqueras ensuite son prix réduit."
+                : "Vise le code-barres, la recherche part toute seule.")}
         </Text>
         {mode === "list" ? (
           <Button label="Terminé" icon="checkmark" onPress={pop} />

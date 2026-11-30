@@ -57,6 +57,15 @@ export const PROMO_TYPES: { value: string; label: string }[] = [
   { value: "coupon", label: "Bon de réduction" },
 ];
 
+/** « il y a 25 min », « il y a 3 h » : pour ce qui change dans la journée (bons plans anti-gaspi). */
+export function sinceLabel(iso: string) {
+  const minutes = (Date.now() - new Date(iso).getTime()) / 60000;
+  if (minutes < 1) return "à l'instant";
+  if (minutes < 60) return `il y a ${Math.floor(minutes)} min`;
+  if (minutes < 24 * 60) return `il y a ${Math.floor(minutes / 60)} h`;
+  return relativeDate(iso);
+}
+
 /** Distance à vol d'oiseau entre deux points, en kilomètres. */
 export function haversineKm(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
   const rad = Math.PI / 180;

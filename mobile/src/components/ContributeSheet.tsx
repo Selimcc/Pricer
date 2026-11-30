@@ -55,12 +55,15 @@ export function ContributeSheet({
   onClose,
   onDone,
   preferredStoreId,
+  initialPromo,
 }: {
   product: Product;
   visible: boolean;
   onClose: () => void;
   onDone: () => void;
   preferredStoreId?: number;
+  /** Promo déjà choisie à l'ouverture (« Date courte » quand on signale un bon plan anti-gaspi) */
+  initialPromo?: PromotionType;
 }) {
   const { userId, coords, locateNow, showToast } = useApp();
   const insets = useSafeAreaInsets();
@@ -115,7 +118,8 @@ export function ContributeSheet({
     if (visible) {
       ref.current = newRef();
       setPrice("");
-      setPromo(false);
+      setPromo(!!initialPromo);
+      setPromoType(initialPromo ?? "sale");
       setRegular("");
       setPhoto(null);
       setError(null);
@@ -135,7 +139,12 @@ export function ContributeSheet({
 
   const parsed = parsePrice(price);
   const parsedRegular = regular ? parsePrice(regular) : null;
-  const canPublish = !!parsed && !!storeId && !saving;
+  const clearance = promo && promoType === "clearance";
+  // Prix barré : doit être plus élevé que le prix affiché (sinon le serveur le refuse).
+  const regularTooLow = promo && !!parsed && !!parsedRegular && Number(parsedRegular) <= Number(parsed);
+  const discount =
+    promo && parsed && parsedRegular && !regularTooLow ? Math.round((1 - Number(parsed) / Number(parsedRegular)) * 100) : null;
+  const canPublish = !!parsed && !!storeId && !saving && !regularTooLow;
 
   /** Pas de réseau : le relevé est gardé et partira tout seul (avec l'heure du relevé). */
   async function keepForLater(input: Omit<ObservationInput, "observed_at" | "client_ref">) {
@@ -185,7 +194,11 @@ export function ContributeSheet({
       if (photo) {
         try {
           await api.uploadProof(result.id, userId, photo);
-          message = result.flagged ? result.message : "Merci ! Ton prix et sa photo sont en ligne.";
+          message = result.flagged
+            ? result.message
+            : clearance
+              ? "Merci ! Ton bon plan et la photo de l'étiquette sont en ligne."
+              : "Merci ! Ton prix et sa photo sont en ligne.";
         } catch {
           message = "Prix publié, mais la photo n'a pas pu être envoyée.";
         }
@@ -210,7 +223,7 @@ export function ContributeSheet({
         <View style={[styles.head, Platform.OS === "android" && { paddingTop: insets.top + space.md }]}>
           <ProductThumb uri={product.image_url} size={44} />
           <View style={{ flex: 1 }}>
-            <Text style={type.heading}>Relever un prix</Text>
+            <Text style={type.heading}>{clearance ? "Bon plan anti-gaspi" : "Relever un prix"}</Text>
             <Text style={type.small} numberOfLines={1}>
               {product.name}
               {product.quantity ? ` · ${product.quantity}` : ""}
@@ -308,15 +321,24 @@ export function ContributeSheet({
               <TextInput
                 value={regular}
                 onChangeText={setRegular}
-                placeholder="Prix sans la promo (facultatif)"
+                placeholder={clearance ? "Prix normal, barré sur l'étiquette (facultatif)" : "Prix sans la promo (facultatif)"}
                 placeholderTextColor={colors.muted}
                 keyboardType="decimal-pad"
                 style={styles.input}
+                accessibilityLabel="Prix sans la promo"
               />
+              {regularTooLow ? (
+                <Text style={[type.tiny, { color: colors.bad }]}>Le prix sans la promo doit être plus élevé que le prix affiché.</Text>
+              ) : discount !== null ? (
+                <Text style={[type.small, { color: colors.good, fontFamily: fonts.semibold }]}>Soit −{discount} % sur le prix normal.</Text>
+              ) : null}
             </View>
           )}
 
           <Text style={styles.label}>Photo de l'étiquette</Text>
+          {clearance && !photo && (
+            <Text style={[type.tiny, { marginBottom: space.sm }]}>Une photo de l'étiquette « date courte » aide les autres à y croire.</Text>
+          )}
           {photo ? (
             <Row style={styles.photoRow}>
               <Image source={{ uri: photo }} style={styles.photo} />
@@ -351,7 +373,13 @@ export function ContributeSheet({
         </ScrollView>
 
         <View style={[styles.footer, { paddingBottom: insets.bottom + space.md }]}>
-          <Button label="Publier le prix" icon="checkmark" onPress={publish} disabled={!canPublish} loading={saving} />
+          <Button
+            label={clearance ? "Publier le bon plan" : "Publier le prix"}
+            icon="checkmark"
+            onPress={publish}
+            disabled={!canPublish}
+            loading={saving}
+          />
         </View>
       </KeyboardAvoidingView>
 

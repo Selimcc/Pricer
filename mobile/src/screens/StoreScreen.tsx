@@ -2,26 +2,32 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { api } from "../api";
+import { DealCard, useDealVotes } from "../components/DealCard";
+import { PhotoViewer } from "../components/PhotoViewer";
 import { distance } from "../format";
 import { openDirections } from "../maps";
 import { useApp } from "../state";
 import { colors, radius, space, type } from "../theme";
-import type { StoreDetail } from "../types";
+import type { Deal, StoreDetail } from "../types";
 import { Button, Confidence, EmptyState, ErrorBox, Header, Loading, PriceTag, ProductThumb, PromoSticker, Row, SectionTitle } from "../ui";
 
 export function StoreScreen({ id }: { id: number }) {
-  const { pop, push, coords } = useApp();
+  const { pop, push, coords, userId } = useApp();
   const [data, setData] = useState<StoreDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [deals, setDeals] = useState<Deal[] | null>(null);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const { vote, voting } = useDealVotes(setDeals);
 
   const load = useCallback(async () => {
     setError(null);
+    api.deals(coords, { storeId: id, userId }).then(setDeals).catch(() => setDeals(null));
     try {
       setData(await api.store(id, coords));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Magasin indisponible.");
     }
-  }, [id, coords]);
+  }, [id, coords, userId]);
 
   useEffect(() => {
     load();
@@ -50,6 +56,24 @@ export function StoreScreen({ id }: { id: number }) {
                 onPress={() => openDirections(store.latitude, store.longitude, store.name)}
               />
             </View>
+
+            {deals && deals.length > 0 && (
+              <>
+                <SectionTitle>Anti-gaspi ici</SectionTitle>
+                <View style={{ gap: space.md }}>
+                  {deals.map((deal) => (
+                    <DealCard
+                      key={deal.id}
+                      deal={deal}
+                      voting={voting === deal.id}
+                      onVote={(value) => vote(deal, value)}
+                      onOpenProduct={() => push({ name: "product", ean: deal.ean })}
+                      onOpenPhoto={setPhoto}
+                    />
+                  ))}
+                </View>
+              </>
+            )}
 
             <SectionTitle>Derniers prix relevés</SectionTitle>
             {data.prices.length === 0 ? (
@@ -80,6 +104,7 @@ export function StoreScreen({ id }: { id: number }) {
           </>
         )}
       </ScrollView>
+      <PhotoViewer uri={photo} label="Photo de l'étiquette" onClose={() => setPhoto(null)} />
     </View>
   );
 }

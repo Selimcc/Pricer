@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
 import { ApiError, api } from "../api";
+import { ContributorMeta } from "../components/DealCard";
 import { PlacePicker } from "../components/PlacePicker";
 import { API_KEY, API_URL, FORCE_DEMO_LOCATION } from "../config";
 import { relativeDate } from "../format";
@@ -56,6 +57,16 @@ export function ProfileScreen() {
               ) : (
                 <Text style={styles.levelText}>Le plus haut niveau. Merci pour tout ce que tu partages.</Text>
               )}
+            </View>
+
+            <View style={styles.reliability}>
+              <ContributorMeta badge={data.reliability} />
+              <Text style={type.tiny}>
+                {data.reliability.confirmed > 0
+                  ? `${data.reliability.confirmed} de tes relevés ${data.reliability.confirmed > 1 ? "ont été confirmés" : "a été confirmé"} par d'autres. `
+                  : ""}
+                C'est ce que les autres voient à côté de tes bons plans : plus tes relevés sont confirmés, plus on te fait confiance.
+              </Text>
             </View>
 
             <View style={styles.stats}>
@@ -309,6 +320,7 @@ const styles = StyleSheet.create({
   bar: { height: 8, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.15)", overflow: "hidden" },
   barFill: { height: "100%", backgroundColor: colors.promo },
   stats: { flexDirection: "row", gap: space.sm, marginTop: space.md },
+  reliability: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.md, gap: space.xs, marginTop: space.md },
   stat: { flex: 1, backgroundColor: colors.surface, borderRadius: radius.md, padding: space.md, gap: 2 },
   statValue: { fontFamily: fonts.displayHeavy, fontSize: 30, color: colors.ink },
   list: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },

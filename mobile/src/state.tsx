@@ -17,8 +17,10 @@ import type { Coords, Product } from "./types";
 export type Tab = "home" | "list" | "stores" | "me";
 
 export type Route =
-  | { name: "scanner"; mode: "lookup" | "list" }
-  | { name: "product"; ean: string }
+  | { name: "scanner"; mode: "lookup" | "list" | "deal" }
+  /** intent deal : on arrive pour signaler ce produit à date courte (la feuille de relevé s'ouvre) */
+  | { name: "product"; ean: string; intent?: "deal" }
+  | { name: "deals" }
   | { name: "store"; id: number }
   | { name: "createProduct"; ean: string }
   | { name: "receipt"; id?: number };

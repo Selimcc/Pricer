@@ -59,7 +59,7 @@ const { count, size, warnings } = await generateSW({
       urlPattern: ({ url, request, sameOrigin }) =>
         !sameOrigin &&
         request.method === "GET" &&
-        /^\/(products|stores|observations\/recent|users\/[^/]+\/(list|contributions))/.test(url.pathname),
+        /^\/(products|stores|deals|observations\/recent|users\/[^/]+\/(list|contributions))/.test(url.pathname),
       handler: "NetworkFirst",
       options: {
         cacheName: "pricer-api",

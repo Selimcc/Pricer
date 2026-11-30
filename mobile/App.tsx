@@ -16,6 +16,7 @@ import { API_URL } from "./src/config";
 import { installGlobalErrorHandlers } from "./src/errors";
 import { isWeb } from "./src/platform";
 import { CreateProductScreen } from "./src/screens/CreateProductScreen";
+import { DealsScreen } from "./src/screens/DealsScreen";
 import { HomeScreen } from "./src/screens/HomeScreen";
 import { ListScreen } from "./src/screens/ListScreen";
 import { ProductScreen } from "./src/screens/ProductScreen";
@@ -178,7 +179,9 @@ function RouteView({ route }: { route: Route }) {
     case "scanner":
       return <ScannerScreen mode={route.mode} />;
     case "product":
-      return <ProductScreen ean={route.ean} />;
+      return <ProductScreen ean={route.ean} intent={route.intent} />;
+    case "deals":
+      return <DealsScreen />;
     case "store":
       return <StoreScreen id={route.id} />;
     case "createProduct":

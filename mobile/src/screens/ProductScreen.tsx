@@ -1,18 +1,19 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ApiError, api, imageUrl } from "../api";
 import { ContributeSheet } from "../components/ContributeSheet";
+import { DealRow } from "../components/DealCard";
 import { PriceHistoryChart } from "../components/PriceHistoryChart";
 import { ProofCamera } from "../components/ProofCamera";
 import { SEARCH_RADIUS_KM } from "../config";
 import { distance, money, perUnit, signedMoney } from "../format";
 import { useApp } from "../state";
 import { colors, fonts, radius, space, type } from "../theme";
-import type { Comparison, PriceHistory, PriceRow, Product } from "../types";
+import type { Comparison, Deal, PriceHistory, PriceRow, Product } from "../types";
 import {
   Button,
   Confidence,
@@ -29,7 +30,7 @@ import {
   SectionTitle,
 } from "../ui";
 
-export function ProductScreen({ ean }: { ean: string }) {
+export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" }) {
   const { pop, replace, push, coords, userId, rememberProduct, showToast, bumpList, locationMode, placeLabel, around } = useApp();
   const insets = useSafeAreaInsets();
   const [product, setProduct] = useState<Product | null>(null);
@@ -43,9 +44,15 @@ export function ProductScreen({ ean }: { ean: string }) {
   const [addingToList, setAddingToList] = useState(false);
   const [productPhotoOpen, setProductPhotoOpen] = useState(false);
   const [history, setHistory] = useState<PriceHistory | null>(null);
+  const [deals, setDeals] = useState<Deal[]>([]);
+  // Arrivé pour signaler une date courte : la feuille de relevé s'ouvre toute seule, une fois.
+  const [dealMode, setDealMode] = useState(intent === "deal");
+  const openedForDeal = useRef(false);
 
   const loadPrices = useCallback(async () => {
     setLoadingPrices(true);
+    // Produit à date courte en ce moment autour de toi : on le dit sur la fiche.
+    api.deals(coords, { ean, radiusKm: SEARCH_RADIUS_KM, userId, limit: 3 }).then(setDeals).catch(() => setDeals([]));
     try {
       setComparison(await api.comparison(ean, coords, userId));
       // L'historique profite des prix importés par la comparaison (Open Prices…)
@@ -76,6 +83,14 @@ export function ProductScreen({ ean }: { ean: string }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ean]);
+
+  useEffect(() => {
+    if (product && dealMode && !openedForDeal.current) {
+      openedForDeal.current = true;
+      setPreferredStore(undefined);
+      setContributeOpen(true);
+    }
+  }, [product, dealMode]);
 
   // La position GPS arrive parfois après l'ouverture : on recharge les prix.
   useEffect(() => {
@@ -234,6 +249,17 @@ export function ProductScreen({ ean }: { ean: string }) {
         </View>
 
         <View style={styles.pad}>
+          {deals.length > 0 && (
+            <View style={styles.deals}>
+              <Row style={styles.dealsHead}>
+                <Ionicons name="leaf-outline" size={18} color={colors.good} />
+                <Text style={[type.bodyStrong, { flex: 1 }]}>En date courte {around}</Text>
+              </Row>
+              {deals.map((d) => (
+                <DealRow key={d.id} deal={d} onPress={() => push({ name: "deals" })} />
+              ))}
+            </View>
+          )}
           {!comparison && loadingPrices && <Loading text={`Recherche des prix ${around}…`} />}
           {error && comparison === null && !loadingPrices && <ErrorBox message={error.message} onRetry={loadPrices} />}
 
@@ -429,9 +455,14 @@ export function ProductScreen({ ean }: { ean: string }) {
         product={product}
         visible={contributeOpen}
         preferredStoreId={preferredStore}
-        onClose={() => setContributeOpen(false)}
+        initialPromo={dealMode ? "clearance" : undefined}
+        onClose={() => {
+          setContributeOpen(false);
+          setDealMode(false);
+        }}
         onDone={() => {
           setContributeOpen(false);
+          setDealMode(false);
           loadPrices();
         }}
       />
@@ -545,6 +576,8 @@ function PriceLine({
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  deals: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden", marginBottom: space.lg, borderWidth: 2, borderColor: colors.goodSoft },
+  dealsHead: { paddingHorizontal: space.md, paddingTop: space.md, paddingBottom: space.xs },
   topBar: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space.lg, marginBottom: space.md },
   pad: { paddingHorizontal: space.lg },
   productHead: { flexDirection: "row", gap: space.lg, paddingHorizontal: space.lg, marginBottom: space.lg, alignItems: "center" },

@@ -6,6 +6,7 @@ import type {
   Comparison,
   Contributions,
   Coords,
+  Deal,
   ListItem,
   ObservationResult,
   Product,
@@ -284,6 +285,19 @@ export const api = {
     request<Receipt>(`/receipts/${id}/publish`, { method: "POST", body: JSON.stringify({ user_id: userId }) }),
 
   contributions: (userId: string) => request<Contributions>(`/users/${userId}/contributions`),
+
+  /** Anti-gaspi : produits à date courte encore là autour d'un point, d'un magasin ou pour un produit. */
+  deals: (coords: Coords, opts: { radiusKm?: number; storeId?: number; ean?: string; userId?: string; limit?: number } = {}) =>
+    request<Deal[]>(
+      `/deals/nearby${qs({
+        ...at(coords),
+        radius_km: opts.radiusKm,
+        store_id: opts.storeId,
+        ean: opts.ean,
+        user_id: opts.userId,
+        limit: opts.limit,
+      })}`,
+    ),
 
   reportError: (report: ClientErrorReport) =>
     request<{ stored: boolean }>("/client-errors", { method: "POST", body: JSON.stringify(report) }),
