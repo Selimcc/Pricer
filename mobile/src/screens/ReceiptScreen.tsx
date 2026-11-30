@@ -173,7 +173,7 @@ export function ReceiptScreen({ id }: { id?: number }) {
             </View>
 
             <Text style={[type.tiny, { marginTop: space.lg }]}>
-              Seuls les prix sont partagés. La photo du ticket reste privée et sert uniquement de preuve.
+              Seuls les prix sont partagés : la photo du ticket n'est jamais publiée.
             </Text>
           </ScrollView>
 

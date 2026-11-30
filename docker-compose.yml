@@ -6,7 +6,11 @@ x-api-env: &api-env
   CORS_ORIGINS: "*"
   # Clé exigée pour les requêtes venant du tunnel
   APP_API_KEY: ${APP_API_KEY:-}
-  SEED_DEMO: ${SEED_DEMO:-true}
+  # Magasins et prix fictifs de démonstration (Paris centre). false = données réelles uniquement
+  SEED_DEMO: ${SEED_DEMO:-false}
+  # Serveur maison : photos sur le disque, tickets lus par Tesseract (installé dans l'image)
+  STORAGE_BACKEND: local
+  OCR_ENGINE: tesseract
   ENABLE_OPENFOODFACTS: "true"
   ENABLE_OPEN_PRICES: "true"
   ENABLE_OSM_IMPORT: "true"
@@ -83,7 +87,7 @@ services:
       - api
     profiles: ["tunnel"]
 
-  # ---- PC serveur : docker compose --profile server up -d (voir DEPLOIEMENT.md) ----
+  # ---- PC serveur : docker compose --profile server up -d (voir docs/DEPLOYMENT.md) ----
 
   # Tunnel nommé : adresse fixe sur ton domaine (jeton dans .env : CLOUDFLARE_TUNNEL_TOKEN)
   tunnel-named:

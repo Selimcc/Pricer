@@ -14,8 +14,8 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
-# Objets gérés hors des modèles : table interne PostGIS et index géographique (migration 0002)
-IGNORED = {("table", "spatial_ref_sys"), ("index", "ix_stores_geog")}
+# Objets gérés hors des modèles : table interne PostGIS, index géographique (0002) et de recherche (0007)
+IGNORED = {("table", "spatial_ref_sys"), ("index", "ix_stores_geog"), ("index", "ix_products_search_trgm")}
 
 
 def include_object(obj, name, type_, reflected, compare_to):

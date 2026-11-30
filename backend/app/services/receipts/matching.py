@@ -9,7 +9,7 @@
 import re
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import case, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -49,8 +49,31 @@ def similarity(label: str, product: Product) -> float:
     return len(matched) / len(lt)
 
 
+CANDIDATES_PER_LINE = 40
+
+
+def candidates_for(db: Session, label: str, limit: int = CANDIDATES_PER_LINE) -> list[Product]:
+    """Produits qui partagent au moins un vrai mot avec le libellé, ceux qui en partagent le plus d'abord.
+
+    On ne charge jamais tout le catalogue (des dizaines de milliers de fiches avec l'import
+    Open Prices) : l'index trigrammes de `search_text` (migration 0007) trouve les fiches qui
+    contiennent le début de chaque mot, puis `similarity` choisit la meilleure.
+    """
+    stems = sorted({t[:4].lower() for t in tokens(label) if len(t) >= 4 and not t[0].isdigit()})
+    if not stems:
+        return []
+    conditions = [Product.search_text.like(f"%{stem}%") for stem in stems]
+    shared = sum((case((c, 1), else_=0) for c in conditions), literal(0))
+    return list(db.scalars(
+        select(Product).where(or_(*conditions)).order_by(shared.desc(), Product.id).limit(limit)
+    ).all())
+
+
 def find_match(db: Session, chain_key: str | None, label: str, catalog: list[Product] | None = None):
-    """-> (product, source, score) ou (None, None, None)."""
+    """-> (product, source, score) ou (None, None, None).
+
+    `catalog` : produits candidats ; par défaut, ceux qui ressemblent au libellé (`candidates_for`).
+    """
     key = label_key(label)
     mapping = db.scalar(
         select(ReceiptLabelMapping)
@@ -63,8 +86,7 @@ def find_match(db: Session, chain_key: str | None, label: str, catalog: list[Pro
         same_chain = mapping.chain_key == (chain_key or "")
         return product, "mapping", 1.0 if same_chain else 0.9
 
-    # Catalogue entier pour le prototype ; à remplacer par un index trigrammes (pg_trgm) à grande échelle
-    candidates = catalog if catalog is not None else db.scalars(select(Product)).all()
+    candidates = catalog if catalog is not None else candidates_for(db, label)
     best, best_score = None, 0.0
     for product in candidates:
         score = similarity(label, product)

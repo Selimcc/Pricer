@@ -13,7 +13,7 @@ from app.models import ObservationVote, PriceObservation, Product, ShoppingListI
 from app.routers.deps import api_error, resolve_product, valid_user_id
 from app.schemas import ListItemCreate, ListItemUpdate, ProductOut
 from app.services import equivalents, geo, osm, pricing
-from app.services.providers import sync_product_prices
+from app.services.providers import sync_products_prices
 
 router = APIRouter(prefix="/users/{user_id}", tags=["Utilisateur"])
 
@@ -126,8 +126,7 @@ def compare_list(
 
     osm.ensure_area_imported(db, latitude, longitude, radius_km)
     products = [p for _, p in entries]
-    for p in products:
-        sync_product_prices(db, p)
+    sync_products_prices(db, products)
     qty = {p.id: i.quantity for i, p in entries}
     stores = geo.stores_within(db, latitude, longitude, radius_km)
     rows = pricing.current_prices(db, products, stores)

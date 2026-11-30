@@ -95,10 +95,26 @@ th{color:var(--muted);font-weight:500}
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const SOURCES = {community: "Communauté", open_prices: "Open Prices", demo: "Démo", osm: "OpenStreetMap"};
+const SOURCES = {community: "Communauté", receipt: "Ticket de caisse", open_prices: "Open Prices", demo: "Démo", osm: "OpenStreetMap"};
 const LEVELS = {high: "Fiable", medium: "Plutôt fiable", low: "À vérifier"};
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let map, layer;
+
+// En ligne, l'API demande une clé (APP_API_KEY) : demandée une fois, gardée dans ce navigateur.
+const KEY_STORE = "pricer.apiKey";
+async function api(path) {
+  const key = localStorage.getItem(KEY_STORE);
+  let r = await fetch(path, {headers: key ? {"X-Pricer-Key": key} : {}});
+  if (r.status === 401) {
+    const typed = prompt("Clé d'accès de l'API (APP_API_KEY) :");
+    if (!typed) throw new Error("clé manquante");
+    localStorage.setItem(KEY_STORE, typed.trim());
+    r = await fetch(path, {headers: {"X-Pricer-Key": typed.trim()}});
+    if (r.status === 401) { localStorage.removeItem(KEY_STORE); throw new Error("clé refusée"); }
+  }
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
 
 function bars(el, data) {
   const total = Object.values(data).reduce((a, b) => a + b, 0) || 1;
@@ -110,13 +126,13 @@ function bars(el, data) {
 async function load() {
   const status = document.getElementById("status");
   try {
-    const s = await fetch("/stats").then(r => r.json());
+    const s = await api("/stats");
     for (const k of ["observations", "products", "stores", "contributors", "votes", "with_proof", "flagged", "osm_areas", "list_items"])
       document.getElementById(k).textContent = s[k];
     bars(document.getElementById("sources"), s.observations_by_source);
     bars(document.getElementById("storeSources"), s.stores_by_source);
 
-    const rows = await fetch("/observations/recent?limit=25").then(r => r.json());
+    const rows = await api("/observations/recent?limit=25");
     document.getElementById("rows").innerHTML = rows.map(x => `<tr>
       <td><b>${esc(x.product)}</b><br><span class="muted">${esc(x.brand)}</span></td>
       <td>${esc(x.chain)}<br><span class="muted">${esc(x.store)}${x.city ? ", " + esc(x.city) : ""}</span></td>
@@ -126,7 +142,7 @@ async function load() {
       <td class="hide-sm">${x.gps_verified ? "GPS sur place" : "–"}${x.has_proof ? "<br>Photo" : ""}</td>
       <td class="hide-sm">${x.confirmations} oui · ${x.rejections} non</td></tr>`).join("");
 
-    const stores = await fetch("/stores?limit=1000").then(r => r.json());
+    const stores = await api("/stores?limit=1000");
     if (window.L) {
       if (!map) {
         map = L.map("map");
@@ -143,7 +159,7 @@ async function load() {
     }
     status.textContent = "API connectée"; status.className = "status ok";
   } catch (e) {
-    status.textContent = "API indisponible"; status.className = "status ko";
+    status.textContent = "API indisponible (" + e.message + ")"; status.className = "status ko";
   }
 }
 load();

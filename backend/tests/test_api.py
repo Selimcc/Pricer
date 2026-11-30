@@ -1,3 +1,7 @@
+import io
+
+from PIL import Image
+
 from app.core.config import settings
 from app.models import ObservationVote, PriceObservation
 from tests.conftest import HOME
@@ -202,15 +206,22 @@ def test_proof_upload(client, factory):
     p = factory.product()
     s = factory.store("Carrefour", *NEAR)
     o = factory.price(p, s, 4.5, user_id="alice")
-    png = b"\x89PNG\r\n\x1a\n" + b"0" * 100
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 30), "white").save(buf, format="PNG")
+    png = buf.getvalue()
 
     r = client.post(f"/observations/{o.id}/proof", data={"user_id": "mallory"}, files={"file": ("a.png", png, "image/png")})
     assert r.status_code == 403
     r = client.post(f"/observations/{o.id}/proof", data={"user_id": "alice"}, files={"file": ("a.txt", b"x", "text/plain")})
     assert r.status_code == 415
+    # Un faux fichier déguisé en image est refusé
+    fake = b"\x89PNG\r\n\x1a\n" + b"0" * 100
+    r = client.post(f"/observations/{o.id}/proof", data={"user_id": "alice"}, files={"file": ("a.png", fake, "image/png")})
+    assert r.status_code == 415 and r.json()["detail"]["code"] == "bad_image"
     r = client.post(f"/observations/{o.id}/proof", data={"user_id": "alice"}, files={"file": ("a.png", png, "image/png")})
     url = r.json()["proof_image_url"]
-    assert url.startswith("/uploads/") and client.get(url).content == png
+    assert url.startswith("/uploads/proofs/") and url.endswith(".jpg")
+    assert client.get(url).content[:3] == b"\xff\xd8\xff"  # réenregistrée en JPEG
 
     row = client.get(f"/products/{p.ean}/comparison", params=q()).json()["results"][0]
     assert row["has_proof"] is True

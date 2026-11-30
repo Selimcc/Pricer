@@ -4,6 +4,7 @@ Chaque prix y est rattaché à un magasin OpenStreetMap, comme nos magasins :
 les deux se rejoignent naturellement par (osm_type, osm_id).
 Données sous licence ODbL : l'application doit citer la source.
 """
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
 
@@ -101,6 +102,7 @@ def parse_price_item(item: dict) -> tuple[dict, dict] | None:
 
 class OpenPricesProvider:
     name = "open_prices"
+    max_parallel = 8
 
     def fetch(self, ean: str) -> list[dict]:
         response = httpx.get(
@@ -112,14 +114,39 @@ class OpenPricesProvider:
         response.raise_for_status()
         return response.json().get("items", [])
 
+    @staticmethod
+    def is_fresh(product: Product, now: datetime) -> bool:
+        synced = product.prices_synced_at
+        return bool(synced) and now - synced < timedelta(hours=settings.open_prices_sync_hours)
+
     def sync_product(self, db: Session, product: Product) -> int:
+        if not settings.enable_open_prices or self.is_fresh(product, datetime.now(timezone.utc)):
+            return 0
+        return self.store(db, product, self.fetch(product.ean))
+
+    def sync_products(self, db: Session, products: list[Product]) -> int:
+        """Liste de courses : les appels à Open Prices partent en parallèle (une liste de
+        30 produits se compare en une seconde au lieu de dix), les écritures restent en série."""
         if not settings.enable_open_prices:
             return 0
         now = datetime.now(timezone.utc)
-        if product.prices_synced_at and now - product.prices_synced_at < timedelta(hours=settings.open_prices_sync_hours):
-            return 0
+        todo = [p for p in products if not self.is_fresh(p, now)]
+        if len(todo) <= 1:
+            return sum(self.sync_product(db, p) for p in todo)
 
-        items = self.fetch(product.ean)
+        def fetch_or_none(ean: str) -> list[dict] | None:
+            try:
+                return self.fetch(ean)
+            except Exception as exc:  # ce produit sera retenté au prochain affichage
+                print(f"[open_prices] {ean} : {exc}")
+                return None
+
+        with ThreadPoolExecutor(max_workers=min(self.max_parallel, len(todo))) as pool:
+            fetched = list(pool.map(fetch_or_none, [p.ean for p in todo]))
+        return sum(self.store(db, p, items) for p, items in zip(todo, fetched) if items is not None)
+
+    def store(self, db: Session, product: Product, items: list[dict]) -> int:
+        now = datetime.now(timezone.utc)
         stores_cache: dict[tuple[str, int], int] = {}
         rows = []
         for item in items:

@@ -1,24 +1,64 @@
+"""Réglages de l'API, lus dans les variables d'environnement (ou un fichier .env).
+
+Deux hébergements sont prévus avec le même code :
+- en ligne : Vercel (l'API) + Neon (PostgreSQL) + Vercel Blob (photos) ;
+- serveur maison : Docker Compose (API, base, tâches de nuit, tunnel Cloudflare).
+Les valeurs « auto » choisissent le bon comportement selon l'endroit où tourne l'API.
+"""
+from typing import Literal
+from urllib.parse import urlsplit
+
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+LOCAL_DATABASE_URL = "postgresql+psycopg://grocery:grocery_dev_password@localhost:5432/grocery"
+
+
+def normalize_database_url(url: str) -> str:
+    """Neon et Vercel donnent « postgres://… » ou « postgresql://… » : SQLAlchemy veut le pilote psycopg."""
+    url = (url or "").strip()
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+def is_pooled(url: str) -> bool:
+    """Connexion par le pooler PgBouncer de Neon (hôte « ep-…-pooler.… »)."""
+    return "-pooler" in (urlsplit(url).hostname or "")
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    database_url: str = "postgresql+psycopg://grocery:grocery_dev_password@localhost:5432/grocery"
+    # --- Base de données ----------------------------------------------------
+    # Neon : l'intégration Vercel remplit DATABASE_URL (pooler) et DATABASE_URL_UNPOOLED (directe).
+    database_url: str = Field(LOCAL_DATABASE_URL, validation_alias=AliasChoices("DATABASE_URL", "POSTGRES_URL"))
+    # Connexion directe pour les migrations ; à défaut, DATABASE_URL.
+    migration_database_url: str = Field(
+        "", validation_alias=AliasChoices("MIGRATION_DATABASE_URL", "DATABASE_URL_UNPOOLED", "POSTGRES_URL_NON_POOLING"))
+    # Build Vercel : migrer la base ? Par défaut seulement pour la production (pas les prévisualisations).
+    migrate_on_build: bool | None = None
+
+    # --- Hébergement (variables posées par Vercel lui-même) -----------------
+    vercel: bool = False
+    vercel_env: str = ""
+
     cors_origins: str = "*"
 
-    # Clé exigée pour les requêtes qui arrivent par Internet (tunnel Cloudflare).
-    # Vide = pas de contrôle (réseau local uniquement).
+    # Clé d'accès (en-tête X-Pricer-Key). Vide = API ouverte.
+    # Exigée partout sur Vercel ; sur le serveur maison, seulement pour ce qui arrive par le tunnel Cloudflare.
     app_api_key: str = ""
+    require_api_key: bool | None = None
 
-    # Données de démonstration (magasins fictifs dans Paris centre)
-    seed_demo: bool = True
+    # Magasins et prix fictifs dans Paris centre (démonstration). Désactivé par défaut : données réelles.
+    seed_demo: bool = False
 
-    # Sources externes. Désactivables pour travailler hors ligne ou en test.
+    # --- Sources externes (désactivables hors ligne ou en test) -------------
     enable_openfoodfacts: bool = True
     enable_open_prices: bool = True
     enable_osm_import: bool = True
-    http_user_agent: str = "Pricer/0.6 (prototype; github.com/Selimcc/Pricer)"
+    http_user_agent: str = "Pricer/0.8 (github.com/Selimcc/Pricer)"
     overpass_url: str = "https://overpass-api.de/api/interpreter"
     open_prices_url: str = "https://prices.openfoodfacts.org/api/v1"
 
@@ -31,16 +71,32 @@ class Settings(BaseSettings):
     gps_verified_radius_m: float = 500.0
     gps_max_distance_km: float = 5.0
     max_contributions_per_hour: int = 40
+    max_receipts_per_hour: int = 20
 
-    # Stockage des preuves photo (dossier local, remplaçable par S3 plus tard)
+    # --- Photos ---------------------------------------------------------------
+    # auto : Vercel Blob s'il est relié au projet, sinon le disque (serveur maison), sinon pas de photos.
+    storage_backend: Literal["auto", "local", "vercel_blob", "none"] = "auto"
+    blob_read_write_token: str = Field(
+        "", validation_alias=AliasChoices("BLOB_READ_WRITE_TOKEN", "VERCEL_BLOB_READ_WRITE_TOKEN"))
+    blob_store_id: str = ""
     upload_dir: str = "/app/uploads"
-    # Tickets de caisse : dossier privé, jamais servi par l'API
+    # Tickets de caisse : dossier privé, jamais servi. Inutiles une fois lus : pas gardés en ligne.
     receipts_dir: str = "/app/receipts"
-    enable_ocr: bool = True
-    ocr_languages: str = "fra"
+    keep_receipt_images: bool | None = None
     max_upload_mb: int = 8
 
-    # Dossier de travail des tâches de fond (exports téléchargés, diagnostics)
+    # --- Lecture des tickets (OCR) ---------------------------------------------
+    # auto : Tesseract s'il est installé (Docker), sinon OCR.space si une clé est fournie (Vercel).
+    ocr_engine: Literal["auto", "tesseract", "ocrspace", "off"] = "auto"
+    enable_ocr: bool = True
+    ocr_languages: str = "fra"
+    ocr_space_api_key: str = ""
+    ocr_space_url: str = "https://api.ocr.space/parse/image"
+    ocr_space_engine: int = 2
+    ocr_space_language: str = "auto"
+    ocr_space_timeout_s: float = 30.0
+
+    # Dossier de travail des tâches de fond (exports téléchargés)
     data_dir: str = "/app/data"
 
     # Import complet d'Open Prices (export quotidien) pour une zone.
@@ -49,8 +105,54 @@ class Settings(BaseSettings):
     import_bbox: str = "48.12,1.44,49.24,3.56"
     open_prices_import_days: int = 365
 
-    # Tâches planifiées (service « worker ») : heure UTC de la tournée de nuit (2 h UTC = 4 h à Paris l'été)
+    # Service « worker » (Docker) : heure UTC de la tournée de nuit. En ligne : GitHub Actions.
     worker_hour_utc: int = 2
+
+    @field_validator("database_url", "migration_database_url")
+    @classmethod
+    def _psycopg_driver(cls, value: str) -> str:
+        return normalize_database_url(value)
+
+    # --- Valeurs déduites -----------------------------------------------------
+
+    @property
+    def api_key_everywhere(self) -> bool:
+        return self.vercel if self.require_api_key is None else self.require_api_key
+
+    @property
+    def blob_configured(self) -> bool:
+        return bool(self.blob_read_write_token or self.blob_store_id)
+
+    @property
+    def resolved_storage(self) -> str:
+        if self.storage_backend != "auto":
+            return self.storage_backend
+        if self.blob_configured:
+            return "vercel_blob"
+        return "none" if self.vercel else "local"
+
+    @property
+    def keeps_receipt_images(self) -> bool:
+        if self.keep_receipt_images is not None:
+            return self.keep_receipt_images and self.resolved_storage == "local"
+        return self.resolved_storage == "local"
+
+    @property
+    def upload_limit_bytes(self) -> int:
+        # Vercel refuse les requêtes de plus de 4,5 Mo (formulaire compris) avant même l'API.
+        megabytes = min(self.max_upload_mb, 4) if self.vercel else self.max_upload_mb
+        return megabytes * 1024 * 1024
+
+    @property
+    def database_configured(self) -> bool:
+        """DATABASE_URL (ou POSTGRES_URL) fournie par l'environnement, et pas la valeur par défaut."""
+        return "database_url" in self.model_fields_set
+
+    @property
+    def migrate_this_deploy(self) -> bool:
+        if self.migrate_on_build is not None:
+            return self.migrate_on_build
+        return self.vercel_env == "production"
 
 
 settings = Settings()

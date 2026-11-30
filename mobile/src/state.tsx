@@ -2,7 +2,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
-import { getBaseUrl, setBaseUrl } from "./api";
+import { getApiKey, getBaseUrl, setApiKey, setBaseUrl } from "./api";
+import { API_KEY } from "./config";
 import { DEMO_COORDS, FORCE_DEMO_LOCATION } from "./config";
 import type { Coords, Product } from "./types";
 
@@ -28,6 +29,9 @@ type AppState = {
   useDemoLocation: boolean;
   serverUrl: string;
   setServerUrl: (url: string | null) => void;
+  /** Clé d'accès saisie dans l'app (sinon celle du .env) */
+  apiKey: string;
+  setApiKeyOverride: (key: string | null) => void;
   setUseDemoLocation: (v: boolean) => void;
 
   tab: Tab;
@@ -49,7 +53,13 @@ type AppState = {
 
 const Ctx = createContext<AppState | null>(null);
 
-const KEYS = { user: "pricer.userId", recent: "pricer.recent", demo: "pricer.demoLocation", server: "pricer.serverUrl" };
+const KEYS = {
+  user: "pricer.userId",
+  recent: "pricer.recent",
+  demo: "pricer.demoLocation",
+  server: "pricer.serverUrl",
+  apiKey: "pricer.apiKey",
+};
 
 const newUserId = () => `u-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
@@ -61,6 +71,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [useDemoLocation, setDemo] = useState(FORCE_DEMO_LOCATION);
   const [tab, setTab] = useState<Tab>("home");
   const [serverUrl, setServer] = useState(getBaseUrl());
+  const [apiKey, setKey] = useState(getApiKey());
   const [stack, setStack] = useState<Route[]>([]);
   const [toast, setToast] = useState<Toast | null>(null);
   const [recent, setRecent] = useState<Product[]>([]);
@@ -84,6 +95,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (server) {
           setBaseUrl(server);
           setServer(getBaseUrl());
+        }
+        const key = await AsyncStorage.getItem(KEYS.apiKey);
+        if (key) {
+          setApiKey(key);
+          setKey(getApiKey());
         }
       } catch {
         setUserId(newUserId());
@@ -139,6 +155,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     else AsyncStorage.removeItem(KEYS.server).catch(() => {});
   }, []);
 
+  const setApiKeyOverride = useCallback((key: string | null) => {
+    setApiKey(key);
+    setKey(getApiKey());
+    if (key && key.trim() && key.trim() !== API_KEY) AsyncStorage.setItem(KEYS.apiKey, key.trim()).catch(() => {});
+    else AsyncStorage.removeItem(KEYS.apiKey).catch(() => {});
+  }, []);
+
   const showToast = useCallback((message: string, kind: Toast["kind"] = "info") => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     setToast({ id: Date.now(), message, kind });
@@ -164,6 +187,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setUseDemoLocation,
       serverUrl,
       setServerUrl,
+      apiKey,
+      setApiKeyOverride,
       tab,
       setTab: (t) => {
         setStack([]);
@@ -180,8 +205,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       listVersion,
       bumpList: () => setListVersion((v) => v + 1),
     }),
-    [ready, userId, coords, locationMode, refreshLocation, useDemoLocation, setUseDemoLocation, serverUrl, setServerUrl, tab, stack, toast,
-      showToast, recent, rememberProduct, listVersion],
+    [ready, userId, coords, locationMode, refreshLocation, useDemoLocation, setUseDemoLocation, serverUrl, setServerUrl, apiKey,
+      setApiKeyOverride, tab, stack, toast, showToast, recent, rememberProduct, listVersion],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

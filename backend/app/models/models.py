@@ -4,6 +4,7 @@ from decimal import Decimal
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Computed,
     DateTime,
     Float,
     ForeignKey,
@@ -29,6 +30,9 @@ def utcnow():
 PRICE_SOURCES = ("community", "receipt", "open_prices", "online", "demo")
 PROMOTION_TYPES = ("sale", "loyalty", "multi_buy", "bundle", "clearance", "coupon", "other")
 
+PRODUCT_SEARCH_TEXT = ("translate(lower(coalesce(name, '') || ' ' || coalesce(brand, '')), "
+                       "'àâäáãéèêëíìîïóòôöõúùûüçñœ', 'aaaaaeeeeiiiiooooouuuucno')")
+
 
 class Product(Base):
     __tablename__ = "products"
@@ -49,6 +53,10 @@ class Product(Base):
     created_by: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     image_added_by: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
     created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=True)
+    # Nom et marque en minuscules, sans accents, calculés par PostgreSQL (migration 0007) et indexés
+    # en trigrammes : sert à retrouver un produit à partir d'une ligne de ticket abrégée.
+    search_text: Mapped[str | None] = mapped_column(
+        Text, Computed(PRODUCT_SEARCH_TEXT, persisted=True), nullable=True, deferred=True)
 
 
 class Store(Base):

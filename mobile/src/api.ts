@@ -24,41 +24,77 @@ export class ApiError extends Error {
   }
 }
 
-/** Adresse du serveur : celle du .env, ou celle saisie dans l'onglet Moi (tunnel en magasin…). */
+/** Adresse du serveur : celle du .env, ou celle saisie dans l'onglet Moi. */
 let baseUrl = API_URL;
 export const getBaseUrl = () => baseUrl;
 export const setBaseUrl = (url: string | null) => {
   baseUrl = (url && url.trim() ? url.trim() : API_URL).replace(/\/$/, "");
 };
 
-const TIMEOUT_MS = 30000; // la 1re recherche dans une zone importe les magasins OSM
+/** Clé d'accès : celle du .env, ou celle saisie dans l'onglet Moi. */
+let apiKey = API_KEY;
+export const getApiKey = () => apiKey;
+export const setApiKey = (key: string | null) => {
+  apiKey = key && key.trim() ? key.trim() : API_KEY;
+};
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** Serveur maison : adresse Wi-Fi du PC (http://192.168…) ou tunnel Cloudflare. */
+const isHomeServer = (url: string) => url.startsWith("http://") || url.includes("trycloudflare.com");
+
+const TIMEOUT_MS = 30000; // la 1re recherche dans une zone importe les magasins OSM
+const RETRY_DELAY_MS = 1500;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function networkError() {
+  return new ApiError(
+    "network",
+    !isHomeServer(baseUrl)
+      ? "Pas de réponse du serveur. Vérifie ta connexion Internet, puis réessaie."
+      : baseUrl.startsWith("https")
+        ? `Serveur injoignable (${baseUrl}). Vérifie que le PC et le tunnel tournent, et que l'adresse n'a pas changé.`
+        : `Serveur injoignable (${baseUrl}). Vérifie que l'API tourne et que le téléphone est sur le même Wi-Fi que le PC.`,
+  );
+}
+
+async function send(path: string, init: RequestInit): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  let response: Response;
   try {
-    response = await fetch(`${baseUrl}${path}`, {
+    return await fetch(`${baseUrl}${path}`, {
       ...init,
       signal: controller.signal,
       headers: {
         ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
-        ...(API_KEY ? { "X-Pricer-Key": API_KEY } : {}),
+        ...(apiKey ? { "X-Pricer-Key": apiKey } : {}),
         ...(init.headers as Record<string, string> | undefined),
       },
     });
-  } catch {
-    throw new ApiError(
-      "network",
-      baseUrl.startsWith("https")
-        ? `Serveur injoignable (${baseUrl}). Vérifie que le PC et le tunnel tournent, et que l'adresse n'a pas changé.`
-        : `Serveur injoignable (${baseUrl}). Vérifie que l'API tourne et que le téléphone est sur le même Wi-Fi que le PC.`,
-    );
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  // Une lecture (GET) est retentée une fois : réseau mobile qui décroche, base en ligne
+  // qui se réveille après quelques minutes sans visite (503).
+  const retryable = !init.method || init.method === "GET";
+  let response: Response | null = null;
+  for (let attempt = 0; attempt < (retryable ? 2 : 1); attempt++) {
+    if (attempt > 0) await sleep(RETRY_DELAY_MS);
+    const started = Date.now();
+    try {
+      response = await send(path, init);
+    } catch {
+      response = null;
+      if (Date.now() - started > 10000) break; // délai dépassé : inutile d'attendre encore autant
+      continue;
+    }
+    if (![502, 503, 504].includes(response.status)) break;
+  }
+  if (!response) throw networkError();
+
   if (response.status === 204) return undefined as T;
-  if (response.status === 530 || response.status === 502) {
+  if (response.status === 530 || (response.status === 502 && isHomeServer(baseUrl))) {
     throw new ApiError("tunnel_down", "Le tunnel ne répond pas : le PC est peut-être éteint ou l'adresse a changé.", response.status);
   }
   const body = await response.json().catch(() => null);
@@ -67,7 +103,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (detail && typeof detail === "object" && "code" in detail) {
       throw new ApiError(detail.code, detail.message, response.status);
     }
-    const message = Array.isArray(detail) ? "Certaines informations sont invalides." : detail || "Erreur du serveur.";
+    if (response.status === 413) {
+      throw new ApiError("image_too_large", "Photo trop lourde pour être envoyée. Reprends-la un peu plus loin.", 413);
+    }
+    const message = Array.isArray(detail)
+      ? "Certaines informations sont invalides."
+      : detail || (response.status >= 500 ? "Le serveur a un souci. Réessaie dans un moment." : "Erreur du serveur.");
     throw new ApiError("http_" + response.status, String(message), response.status);
   }
   return body as T;
@@ -83,7 +124,13 @@ const qs = (params: Record<string, string | number | undefined | null>) =>
 const at = (c: Coords) => ({ latitude: c.latitude.toFixed(5), longitude: c.longitude.toFixed(5) });
 
 export const api = {
-  health: () => request<{ status: string; version: string }>("/health"),
+  health: () =>
+    request<{ status: string; version: string; hosting?: string; schema?: string; photos?: string; receipts?: string }>(
+      "/health",
+    ),
+
+  /** Vérifie la clé d'accès (contrairement à /health, cette route la demande). */
+  ping: () => request<{ pong: boolean; version: string }>("/ping"),
 
   product: (ean: string) => request<Product>(`/products/${encodeURIComponent(ean)}`),
 

@@ -1,6 +1,124 @@
-# Running Pricer on a home server
+# Deploying Pricer
 
-Goal: the API runs permanently on a desktop PC and is reachable from the phone anywhere (4G) at a fixed address such as `https://api.your-domain.com`, with real prices from day one.
+The same code runs in two places. Pick one; the phone app works with both.
+
+| | **Online (recommended)** | **Home server** |
+|---|---|---|
+| API | Vercel (one Python function) | Docker on a PC |
+| Database | Neon (serverless Postgres + PostGIS) | PostgreSQL + PostGIS container |
+| Photos | Vercel Blob | Disk (`uploads` volume) |
+| Receipt reading | OCR.space free API | Tesseract, inside the image |
+| Nightly Open Prices import | GitHub Actions | `worker` container |
+| Phone access | Anywhere, fixed `https://` address | Wi-Fi, or a Cloudflare tunnel |
+| Cost | Free tiers | Free (the PC stays on) |
+
+The API detects where it runs (Vercel sets `VERCEL=1`) and adapts: photo storage, receipt engine and access key are chosen automatically. `GET /health` shows what it picked.
+
+---
+
+## Online: Vercel + Neon
+
+You need a Vercel account (the free Hobby plan is for personal, non-commercial projects) and, for receipts, a free OCR.space API key from [ocr.space/OCRAPI](https://ocr.space/OCRAPI).
+
+### 1. Create the Vercel project
+
+1. [vercel.com/new](https://vercel.com/new) → import the `Selimcc/Pricer` repository.
+2. **Root Directory: `backend`**. Vercel detects FastAPI; leave the build settings empty.
+3. Add two environment variables before deploying:
+   - `APP_API_KEY`: a long random value, for example the output of `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Every request must then carry it in the `X-Pricer-Key` header (the app does it).
+   - `OCR_SPACE_API_KEY`: your OCR.space key.
+4. Deploy. The first build prints `Aucune base reliée au projet … migration ignorée`: expected, the database comes next.
+
+`backend/vercel.json` runs the API in Frankfurt (`fra1`), next to the database.
+
+### 2. Add the database (Neon)
+
+1. In the project: **Storage → Create Database → Neon**. Region **Frankfurt (AWS eu-central-1)**, Free plan.
+2. Connect it to the project (Production, and Preview if you use preview deployments). Vercel adds `DATABASE_URL` (through Neon's connection pooler) and `DATABASE_URL_UNPOOLED` (direct connection).
+
+Nothing to do for PostGIS: the first migration runs `CREATE EXTENSION postgis`.
+
+If you prefer to create the database on [neon.tech](https://neon.tech) yourself, add `DATABASE_URL` (pooled string, host ending in `-pooler`) and `DATABASE_URL_UNPOOLED` (direct string) by hand in **Settings → Environment Variables**.
+
+### 3. Add photo storage (Vercel Blob)
+
+**Storage → Create → Blob**, access **Public**, then connect it to the project. Price-label photos and product photos are public by design; the API strips their EXIF data (phone GPS position included) and shrinks them before storing.
+
+Check that **Settings → Environment Variables** now lists `BLOB_READ_WRITE_TOKEN`. If it does not, create a read-write token in the Blob store's settings and add it under that name.
+
+Receipt photos are never stored online: only the text read from them and the prices you publish.
+
+### 4. Redeploy and check
+
+**Deployments → latest → Redeploy.** During the build, `python -m app.migrate --deploy` brings the Neon schema up to date (production only; preview deployments leave the database alone unless `MIGRATE_ON_BUILD=true`). The log ends with `[migrate] Base à jour (révision …)`.
+
+Open `https://<your-project>.vercel.app/health`:
+
+```json
+{"status": "ok", "hosting": "vercel", "photos": "vercel_blob", "receipts": "ocrspace",
+ "database": "ok", "postgis": "3.x", "schema": "ok", "version": "0.8.0"}
+```
+
+`/docs` (API reference) and `/dashboard` stay open; the dashboard asks for the access key once.
+
+### 5. Nightly prices (GitHub Actions)
+
+The full Open Prices export is too big for a serverless function, so GitHub Actions imports it every night (free for public repositories).
+
+1. GitHub → repository **Settings → Secrets and variables → Actions → New repository secret**: `DATABASE_URL` = the **direct** Neon connection string (the value of `DATABASE_URL_UNPOOLED` in Vercel, or Neon console → Connect with pooling off).
+2. **Actions → Database → Run workflow → `import`** for the first import (a few minutes). It then runs every night at 2:17 UTC.
+
+The same workflow can apply migrations by hand (`migrate`). GitHub pauses scheduled workflows of public repositories after 60 days without a commit; the Actions tab shows a button to turn them back on.
+
+### 6. Point the app at the API
+
+In `mobile/.env`:
+
+```bash
+EXPO_PUBLIC_API_URL=https://<your-project>.vercel.app
+EXPO_PUBLIC_API_KEY=<the APP_API_KEY value>
+```
+
+or, without rebuilding, in the app: **Moi → Serveur → Modifier**, then *Tester et enregistrer*.
+
+### Moving an existing home-server database (optional)
+
+Online data fills up by itself (OpenStreetMap stores on first visit, Open Prices every night), so starting fresh is fine. To keep your own observations, lists and receipts, copy the database into the still empty Neon database: after step 2, before the redeploy of step 4. From the PC, with Docker running:
+
+```powershell
+docker compose exec api python -m app.jobs.purge --online   # old personal-test data, not needed online
+$env:NEON_URL = "<value of DATABASE_URL_UNPOOLED>"
+docker compose exec -T -e NEON_URL=$env:NEON_URL db sh -c 'pg_dump -U grocery --no-owner --no-privileges grocery | psql "$NEON_URL"'
+```
+
+The redeploy then finds the schema already up to date.
+
+Photos taken on the home server stay on its disk: those prices keep their "photo attached" status, but the pictures themselves are not shown online.
+
+### Free tier limits (November 2026)
+
+- **Neon Free**: 1 GB of storage and 100 compute-hours per project per month. The database sleeps after 5 minutes without requests; the first request after a pause takes about a second, and the app retries automatically.
+- **Vercel Hobby**: request bodies are capped at 4.5 MB (the app shrinks photos to a few hundred kB before sending), functions run up to 300 s.
+- **Vercel Blob (Hobby)**: free within its usage limits; past them the store is paused until the next period.
+- **OCR.space Free**: 25,000 requests per month, 500 per day per IP address, 1 MB per image (the API compresses receipts to fit).
+
+### Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| `/health` → `"database": "error"` | The Neon database is not connected: Storage tab, then redeploy. |
+| `/health` → `"schema": "migration_needed"` | Redeploy, or Actions → Database → Run workflow → `migrate`. |
+| App: "la clé d'accès est refusée" | Same value in Vercel (`APP_API_KEY`) and in the app (`.env` or Moi → Serveur). |
+| Photo upload → `photos_disabled` | Connect a **public** Blob store, then redeploy. |
+| Photo upload → `storage_error` | The function logs say why: usually a private store, or no `BLOB_READ_WRITE_TOKEN` (step 3). |
+| Receipt → `ocr_unavailable` | Add `OCR_SPACE_API_KEY`, then redeploy. |
+| Build fails during `python -m app.migrate --deploy` | The log says why. Unreachable database: check the Neon connection, or set `MIGRATE_ON_BUILD=false` and run the `migrate` workflow. `ModuleNotFoundError`: remove the `[tool.vercel.scripts]` section from `backend/pyproject.toml` and migrate with the workflow. |
+
+---
+
+## Home server (Docker)
+
+The API runs permanently on a desktop PC and is reachable from the phone anywhere (4G) at a fixed address such as `https://api.your-domain.com`.
 
 ```text
 Phone (4G / Wi-Fi) ──► https://api.your-domain.com ──► Cloudflare ──► tunnel ──► desktop PC
@@ -12,7 +130,7 @@ Phone (4G / Wi-Fi) ──► https://api.your-domain.com ──► Cloudflare �
 
 No port needs to be opened on the router: the tunnel goes out from the PC to Cloudflare.
 
-## 1. Prepare the PC (Windows)
+### 1. Prepare the PC (Windows)
 
 1. Install Git and Docker Desktop.
 2. Docker Desktop → Settings → General: tick **Start Docker Desktop when you sign in to your computer**.
@@ -27,30 +145,11 @@ docker compose up -d --build
 docker compose logs -f worker   # the first Open Prices import starts right away
 ```
 
-To run without the demo stores: set `SEED_DEMO=false` in `.env`, then
+Demo stores and prices are off by default (`SEED_DEMO=false`). To remove an old demo: `docker compose exec api python -m app.jobs.purge --demo`.
 
-```powershell
-docker compose up -d
-docker compose exec api python -m app.jobs.purge --demo
-```
+To move an existing database from another machine: `cmd /c "docker compose exec -T db pg_dump -U grocery grocery > pricer.sql"` on the old one, then on the new one, before the first full start: `docker compose up -d db`, `cmd /c "docker compose exec -T db psql -U grocery -d grocery < pricer.sql"`, `docker compose up -d --build`.
 
-### Moving an existing database (optional)
-
-On the old machine:
-
-```powershell
-cmd /c "docker compose exec -T db pg_dump -U grocery grocery > pricer.sql"
-```
-
-(`cmd /c` prevents PowerShell from re-encoding the file.) Copy `pricer.sql` to the server, then before the first full `docker compose up -d`:
-
-```powershell
-docker compose up -d db
-cmd /c "docker compose exec -T db psql -U grocery -d grocery < pricer.sql"
-docker compose up -d --build
-```
-
-## 2. Move the domain's DNS to Cloudflare
+### 2. Move the domain's DNS to Cloudflare
 
 Cloudflare must manage the domain's DNS to create `api.your-domain.com`. The domain stays with its registrar; only the DNS zone moves. It is free.
 
@@ -62,7 +161,7 @@ Cloudflare must manage the domain's DNS to create `api.your-domain.com`. The dom
 6. At the registrar, replace the name servers with the two given by Cloudflare.
 7. Wait for Cloudflare's "domain active" email (minutes to 24 h) and check that the website still loads.
 
-## 3. Named tunnel: the fixed address
+### 3. Named tunnel: the fixed address
 
 1. Cloudflare → **Zero Trust** → Networks → **Tunnels** → *Create a tunnel*, type *Cloudflared*, name `pricer`.
 2. Choose **Docker** and copy the token (the long string after `--token`). Do not run their command.
@@ -75,29 +174,47 @@ docker compose stop tunnel          # the temporary quick tunnel is no longer ne
 curl.exe https://api.your-domain.com/health
 ```
 
-5. In the app: **Moi → Serveur → Modifier** → `https://api.your-domain.com` → test and save. Also put this address in `mobile/.env` (`EXPO_PUBLIC_API_URL`) to make it the default.
+5. In the app: **Moi → Serveur → Modifier** → `https://api.your-domain.com` and the access key → test and save.
 
-The `server` profile also enables backups: one `backups/pricer-YYYY-MM-DD.sql.gz` per night, 14 days kept.
+The `server` profile also enables backups: one `backups/pricer-YYYY-MM-DD.sql.gz` per night, 14 days kept. Requests coming through the tunnel must carry the access key; the home Wi-Fi does not need it.
 
-## 4. Prices
+### 4. Prices
 
-The worker imports every recent price in the `IMPORT_BBOX` area (Ile-de-France by default) from the Open Prices export each night, then completes imported product sheets from Open Food Facts. To run the import by hand:
+The worker imports every recent price in the `IMPORT_BBOX` area (Île-de-France by default) from the Open Prices export each night, then completes imported product sheets from Open Food Facts. By hand:
 
 ```powershell
 docker compose exec api python -m app.jobs.open_prices_import
 ```
 
-## 5. The app on the phone without the laptop
+### 5. The app on the phone without the laptop
 
-Expo Go loads the app's code from Metro (`npx expo start`). Away from the Wi-Fi, Metro must be reachable:
+Expo Go loads the app's code from Metro (`npx expo start`). Away from the Wi-Fi, Metro must be reachable: run it on the server in tunnel mode (`cd mobile`, then `npx expo start --tunnel`), or, with an Apple Developer account, install a real build through TestFlight and update it with EAS Update.
 
-- **Free**: run Metro on the server in tunnel mode, `cd mobile` then `npx expo start --tunnel`. Re-run it after a reboot.
-- **Apple Developer account**: a real app installed through TestFlight and updated with EAS Update, with no Metro needed (the API stays on the server).
-
-## Useful commands
+### Useful commands
 
 ```powershell
 docker compose ps                         # what is running
 docker compose logs -f api worker         # logs
 git pull ; docker compose up -d --build   # update the server
 ```
+
+---
+
+## Configuration reference
+
+All settings are environment variables (Vercel: Settings → Environment Variables; Docker: `.env` and `docker-compose.yml`).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DATABASE_URL` | local Docker database | PostgreSQL URL; `postgres://` and `postgresql://` forms are accepted. On Neon, the pooled string. |
+| `DATABASE_URL_UNPOOLED` | — | Direct connection, used for migrations (filled in by the Neon integration). |
+| `APP_API_KEY` | empty (open API) | Access key expected in `X-Pricer-Key`. |
+| `REQUIRE_API_KEY` | auto | `true`: key required on every request; auto = everywhere on Vercel, tunnel only at home. |
+| `STORAGE_BACKEND` | auto | `vercel_blob`, `local` or `none`; auto = Blob when a store is connected, disk at home. |
+| `OCR_ENGINE` | auto | `tesseract`, `ocrspace` or `off`; auto = Tesseract if installed, else OCR.space if a key is set. |
+| `OCR_SPACE_API_KEY` | — | Free key from ocr.space. |
+| `MIGRATE_ON_BUILD` | production only | Force (`true`) or skip (`false`) the migration during Vercel builds. |
+| `SEED_DEMO` | `false` | Fictional demo stores and prices in central Paris. |
+| `IMPORT_BBOX` | Île-de-France | Area of the nightly Open Prices import (`lat_min,lon_min,lat_max,lon_max`). |
+| `PRICE_MAX_AGE_DAYS` | `120` | Oldest price shown as current. |
+| `MAX_CONTRIBUTIONS_PER_HOUR` / `MAX_RECEIPTS_PER_HOUR` | `40` / `20` | Per-device limits, counted in the database. |

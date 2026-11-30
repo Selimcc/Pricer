@@ -1,4 +1,8 @@
 """Catalogue multi-sources et catalogue maison."""
+import io
+
+from PIL import Image
+
 from app.core.config import settings
 from app.services import catalog
 
@@ -41,12 +45,14 @@ def test_unknown_everywhere(client, monkeypatch):
 
 
 def test_community_catalog_photo(client, factory):
-    png = b"\x89PNG\r\n\x1a\n" + b"0" * 50
+    buf = io.BytesIO()
+    Image.new("RGB", (20, 20), "red").save(buf, format="PNG")
+    png = buf.getvalue()
     r = client.post("/products", json={"ean": "3254381025887", "name": "Éponges x3", "user_id": "alice"})
     assert r.status_code == 201 and r.json()["family"] == "Ajouté par la communauté"
 
     r = client.post("/products/3254381025887/image", data={"user_id": "bob"}, files={"file": ("p.png", png, "image/png")})
-    assert r.status_code == 200 and r.json()["image_url"].startswith("/uploads/")
+    assert r.status_code == 200 and r.json()["image_url"].startswith("/uploads/products/")
     assert r.json()["needs_photo"] is False
     # Une photo existante n'est pas remplacée
     r = client.post("/products/3254381025887/image", data={"user_id": "eve"}, files={"file": ("p.png", png, "image/png")})

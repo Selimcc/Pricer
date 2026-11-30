@@ -14,12 +14,17 @@ from app.services.providers.open_prices import OpenPricesProvider
 PROVIDERS: list[PriceProvider] = [OpenPricesProvider()]
 
 
-def sync_product_prices(db: Session, product: Product) -> int:
+def sync_products_prices(db: Session, products: list[Product]) -> int:
+    """Met à jour les prix connus de plusieurs produits (réseau en parallèle, base en série)."""
     imported = 0
     for provider in PROVIDERS:
         try:
-            imported += provider.sync_product(db, product)
+            imported += provider.sync_products(db, products)
         except Exception as exc:  # une source en panne ne doit jamais casser la comparaison
             db.rollback()
             print(f"[providers] {provider.name} : {exc}")
     return imported
+
+
+def sync_product_prices(db: Session, product: Product) -> int:
+    return sync_products_prices(db, [product])

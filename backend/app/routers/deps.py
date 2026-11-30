@@ -1,12 +1,13 @@
 import re
 
-from fastapi import HTTPException, Path
+from fastapi import HTTPException, Path, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models import Product
 from app.schemas.schemas import USER_ID_PATTERN
-from app.services import catalog
+from app.services import catalog, storage
 from app.services.ean import normalize_ean
 
 _USER_RE = re.compile(USER_ID_PATTERN)
@@ -15,6 +16,29 @@ _USER_RE = re.compile(USER_ID_PATTERN)
 def api_error(status: int, code: str, message: str) -> HTTPException:
     """Erreurs avec un `code` stable (pour l'app) et un message lisible (pour l'humain)."""
     return HTTPException(status_code=status, detail={"code": code, "message": message})
+
+
+async def read_image(file: UploadFile) -> bytes:
+    """Contenu d'une photo envoyée, après contrôle du type et de la taille."""
+    if (file.content_type or "").lower() not in storage.ALLOWED_TYPES:
+        raise api_error(415, "bad_image", "Format d'image non pris en charge (JPEG, PNG ou WebP).")
+    limit = settings.upload_limit_bytes
+    data = await file.read(limit + 1)
+    if len(data) > limit:
+        raise api_error(413, "image_too_large", f"Photo trop lourde (max {limit // (1024 * 1024)} Mo).")
+    return data
+
+
+def store_public_photo(data: bytes, folder: str) -> str:
+    """Enregistre une photo visible par tous et renvoie son adresse, ou une erreur lisible."""
+    try:
+        return storage.save_public_photo(data, folder)
+    except storage.InvalidImage:
+        raise api_error(415, "bad_image", "Ce fichier n'est pas une image lisible. Reprends la photo.")
+    except storage.StorageUnavailable:
+        raise api_error(503, "photos_disabled", "Les photos ne sont pas activées sur ce serveur.")
+    except storage.StorageError:
+        raise api_error(502, "storage_error", "La photo n'a pas pu être enregistrée. Réessaie dans un moment.")
 
 
 def valid_user_id(user_id: str = Path(...)) -> str:
