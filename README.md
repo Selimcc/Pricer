@@ -5,7 +5,7 @@
 
 Community-driven grocery price comparison. Scan a product, see where it is cheapest around you, and find out which store to do your whole shopping list in.
 
-Prices come from the community (dated, geolocated observations with a photo), from supermarket receipts and from the [Open Prices](https://prices.openfoodfacts.org) open data. Stores are real ones imported from OpenStreetMap. The app targets French supermarkets, so its interface is in French.
+Prices come from the community (dated, geolocated observations with a photo), from supermarket receipts and from the [Open Prices](https://prices.openfoodfacts.org) open data. Stores are real ones imported from OpenStreetMap, anywhere in the world. The app speaks French and English (it follows the phone's language) and shows each price in the currency of the store's country.
 
 ## Highlights
 
@@ -14,9 +14,10 @@ Prices come from the community (dated, geolocated observations with a photo), fr
 - **One receipt photo, every price of your shopping trip.** OCR with Tesseract (self-hosted) or the OCR.space API (serverless), a French receipt parser (quantities, items sold by weight, loyalty discounts, coupons), then line-to-product matching backed by a per-retailer collective memory: once someone confirms that `THON NAT 3X80G` is a given product, everyone's next receipts fill in by themselves.
 - **Trust, not just prices.** Each price carries a confidence score (freshness with a 7-day half-life, Bayesian-averaged votes, photo and on-site GPS proof), and each contributor a reliability badge computed from how many of their reports others confirmed (rejections only count in the first 24 hours, when they mean the report was wrong rather than outdated). Observations more than 5 km from the store are refused, outliers are flagged, contributions are rate limited in the database (works across serverless instances), barcodes are validated by their check digit, and public photos are re-encoded without their EXIF data (no phone GPS position leaks).
 - **Open data first, own data over time.** Nightly import of the full Open Prices export for a region, product sheets from Open Food Facts and its sister databases queried in parallel, and a provider interface so a new price source is one class.
+- **Works anywhere, one currency at a time.** Towns are searched worldwide (Photon / OpenStreetMap, plus the French IGN geocoder for postcodes). Each store gets the country it actually sits in from OpenStreetMap boundaries, so stores on both sides of a border (Geneva and Annemasse, Basel and Saint-Louis) keep their own currency; a price is recorded in its store's currency and comparisons, histories and basket totals never add francs to euros. Currencies come from CLDR data, prices are formatted with `Intl`, and API messages follow `Accept-Language`.
 - **Shopping list optimisation.** Estimated total per store, missing products, multi-store split when it is worth it, and equivalent private-label products substituted across retailers.
 - **An installable web app that works in the store.** The same React Native code runs in Safari and Chrome: barcode scanning in WebAssembly, full-resolution photos from the phone's camera, a service worker so the app starts without network, and price reports queued offline then sent with the time they were seen (idempotent retries). Crashes are reported to the API and shown in the admin dashboard.
-- **Production habits on a side project.** Alembic migrations applied during the Vercel build (production only) or at container start, 94 API tests against a real PostGIS database and a real OCR run, an end-to-end suite that drives the production web build in Chrome with a fake camera, ruff, GitHub Actions for the tests, the typecheck, the web build and the nightly import, Docker Compose, nightly backups and a named Cloudflare tunnel for the home server.
+- **Production habits on a side project.** Alembic migrations applied during the Vercel build (production only) or at container start, 109 API tests against a real PostGIS database and a real OCR run, an end-to-end suite that drives the production web build in Chrome with a fake camera, a check that every sentence of the app has its English translation, ruff, GitHub Actions for the tests, the typecheck, the web build and the nightly import, Docker Compose, nightly backups and a named Cloudflare tunnel for the home server.
 
 ## Features
 
@@ -28,7 +29,8 @@ Prices come from the community (dated, geolocated observations with a photo), fr
 - Shopping list with a "where to shop" comparison
 - Anti-waste deals: short-dated products sold at a discount, reported by the community with the discount, a photo of the sticker and an on-site check, shown for 48 hours after the last "still there" and removed as soon as someone says it is gone; kept out of regular price comparisons
 - Contributor profile with level and confirmations received
-- Prices around your GPS position or around a city you pick (name or postcode)
+- Prices around your GPS position or around any town in the world you pick (name, or postcode in France), in the local currency
+- French and English interface: follows the phone's language, can be changed in **Me → Language**
 - Offline mode: last prices viewed stay available, price reports are sent when the network comes back
 - Admin dashboard on the server (`/dashboard`, including the app's error reports) and OpenAPI docs (`/docs`)
 
@@ -43,8 +45,11 @@ FastAPI ──► PostgreSQL + PostGIS        online: Neon (pooled)      home: D
    │    ──► receipt OCR                 online: OCR.space          home: Tesseract
    │
    ├──► Open Food Facts & sister databases   (product sheets)
-   ├──► Open Prices                          (public prices)
-   └──► Overpass / OpenStreetMap             (stores)
+   ├──► Open Prices                          (public prices, any currency)
+   └──► Overpass / OpenStreetMap             (stores and the country each one is in)
+
+The app also calls Photon (photon.komoot.io, OpenStreetMap data) and the IGN Géoplateforme directly
+to search towns and name the current one.
 
 nightly: Open Prices import + product enrichment   online: GitHub Actions   home: worker container
 ```
@@ -96,7 +101,9 @@ TEST_DATABASE_URL=postgresql+psycopg://grocery:grocery_dev_password@localhost:54
 
 The test database needs PostGIS and is emptied on every run. The receipt tests need `tesseract-ocr` and `tesseract-ocr-fra`. Network services (Vercel Blob, OCR.space, Open Prices) are replaced by fakes.
 
-The web app has an end-to-end suite that runs the production build in Chrome, with a fake camera filming a barcode and a mocked API: onboarding, scanning, photo resizing, back button, offline reports, offline start, error reports, updates, anti-waste deals, location refused, desktop and iPhone layouts.
+The web app has an end-to-end suite that runs the production build in Chrome, with a fake camera filming a barcode and a mocked API: onboarding, scanning, photo resizing, back button, offline reports, offline start, error reports, updates, anti-waste deals, location refused, a phone set to English (and switching language), a town outside France with prices in Swiss francs, desktop and iPhone layouts.
+
+`npm run check:i18n` checks that every sentence passed to `t()` has its English translation in `src/i18n/en.ts`, with the same placeholders, and that no visible text was left untranslated.
 
 ```bash
 cd mobile
@@ -128,6 +135,8 @@ Configuration lives in `backend/app/core/config.py`; the main environment variab
 - Anonymous identity per device, no accounts yet: reliability is computed per device (a reinstall starts from scratch) and votes are not weighted by it yet.
 - Items sold by weight are read from receipts but not published yet: they need per-category prices per kilo.
 - Overpass is a free public service and can be slow or rate limited.
+- Prices are never converted between currencies: near a border, a comparison shows the stores of the nearest country only.
+- Distances are in kilometres everywhere, and receipts are read with a French parser.
 - Online receipt reading depends on the OCR.space free tier (25,000 receipts a month, 500 a day per IP address).
 
 ## Roadmap
