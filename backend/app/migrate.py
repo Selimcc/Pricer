@@ -21,7 +21,7 @@ from sqlalchemy import inspect, pool
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import OperationalError
 
-from app.core.config import settings
+from app.core.config import database_url_problem, settings
 from app.db import make_engine
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -70,6 +70,11 @@ def main(argv: list[str] | None = None) -> None:
         print("[migrate] Aucune base reliée au projet (DATABASE_URL absente) : migration ignorée. "
               "Relie la base Neon dans l'onglet Storage de Vercel, puis redéploie.")
         return
+    problem = database_url_problem(settings.migration_database_url or settings.database_url,
+                                   "DATABASE_URL_UNPOOLED" if settings.migration_database_url else "DATABASE_URL")
+    if problem:
+        print(f"[migrate] {problem}", file=sys.stderr)
+        raise SystemExit(1)
     try:
         upgrade_database()
     except OperationalError as exc:

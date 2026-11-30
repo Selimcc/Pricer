@@ -15,7 +15,7 @@ Prices come from the community (dated, geolocated observations with a photo), fr
 - **Trust, not just prices.** Each price carries a confidence score (freshness with a 7-day half-life, Bayesian-averaged votes, photo and on-site GPS proof). Observations more than 5 km from the store are refused, outliers are flagged, contributions are rate limited in the database (works across serverless instances), barcodes are validated by their check digit, and public photos are re-encoded without their EXIF data (no phone GPS position leaks).
 - **Open data first, own data over time.** Nightly import of the full Open Prices export for a region, product sheets from Open Food Facts and its sister databases queried in parallel, and a provider interface so a new price source is one class.
 - **Shopping list optimisation.** Estimated total per store, missing products, multi-store split when it is worth it, and equivalent private-label products substituted across retailers.
-- **Production habits on a side project.** Alembic migrations applied during the Vercel build (production only) or at container start, 74 tests against a real PostGIS database and a real OCR run, ruff, GitHub Actions for the tests, the mobile typecheck and the nightly import, Docker Compose, nightly backups and a named Cloudflare tunnel for the home server.
+- **Production habits on a side project.** Alembic migrations applied during the Vercel build (production only) or at container start, 78 tests against a real PostGIS database and a real OCR run, ruff, GitHub Actions for the tests, the mobile typecheck and the nightly import, Docker Compose, nightly backups and a named Cloudflare tunnel for the home server.
 
 ## Features
 

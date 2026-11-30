@@ -14,7 +14,7 @@ from PIL import Image
 
 from app import db as app_db
 from app import migrate
-from app.core.config import Settings, is_pooled, normalize_database_url, settings
+from app.core.config import Settings, database_url_problem, is_pooled, normalize_database_url, settings
 from app.jobs import worker
 from app.models import Product
 from app.routers import receipts as receipts_router
@@ -45,6 +45,39 @@ def test_database_urls_from_neon_and_vercel():
     assert s.database_url.startswith("postgresql+psycopg://") and "-pooler" in s.database_url
     assert s.migration_database_url.startswith("postgresql+psycopg://") and "-pooler" not in s.migration_database_url
     assert s.database_configured
+
+
+def test_bad_database_url_is_explained_without_leaking_it(monkeypatch, capsys):
+    """Erreur vécue : seulement le mot de passe Neon collé dans DATABASE_URL."""
+    assert database_url_problem(normalize_database_url(NEON_POOLED)) is None
+    for bad in ("npg_s3cretPassw0rd", "", "neondb_owner:npg_s3cret@host/db", "https://example.com/db"):
+        message = database_url_problem(bad)
+        assert message and "s3cret" not in message
+
+    # Build Vercel : il échoue avec une consigne claire, sans recopier la valeur
+    monkeypatch.setattr(settings, "vercel_env", "production")
+    monkeypatch.setattr(settings, "database_url", "npg_s3cretPassw0rd")
+    monkeypatch.setattr(settings, "migration_database_url", "")
+    monkeypatch.setattr(type(settings), "database_configured", property(lambda self: True))
+    with pytest.raises(SystemExit) as stop:
+        migrate.main(["--deploy"])
+    out = capsys.readouterr()
+    assert stop.value.code == 1 and "pas seulement le mot de passe" in out.err
+    assert "s3cret" not in out.out + out.err
+
+
+def test_api_starts_and_says_so_when_database_url_is_unusable():
+    env = {**os.environ, "VERCEL": "1", "VERCEL_ENV": "production", "DATABASE_URL": "npg_s3cretPassw0rd"}
+    code = (
+        "from fastapi.testclient import TestClient\n"
+        "from app.main import app\n"
+        "data = TestClient(app).get('/health').json()\n"
+        "assert data['database'] == 'invalid_url' and data['status'] == 'degraded', data\n"
+        "print('ok')\n"
+    )
+    out = subprocess.run([sys.executable, "-c", code], cwd=BACKEND, env=env, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert "DATABASE_URL n'est pas" in out.stderr and "s3cret" not in out.stdout + out.stderr
 
 
 def test_engine_options_for_neon_pooler(monkeypatch):
@@ -97,8 +130,9 @@ def test_vercel_requires_the_key_everywhere(client, monkeypatch):
     # /ping sert à l'app pour vérifier la clé saisie
     assert client.get("/ping").status_code == 401
     assert client.get("/ping", headers={"X-Pricer-Key": "secret-123"}).json()["pong"] is True
-    for open_path in ("/health", "/docs", "/openapi.json", "/dashboard"):
+    for open_path in ("/", "/health", "/docs", "/openapi.json", "/dashboard"):
         assert client.get(open_path).status_code == 200, open_path
+    assert client.get("/").json()["health"] == "/health"
 
 
 # --- Photos ------------------------------------------------------------------------
