@@ -7,13 +7,17 @@
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "web": "expo start --web",
+    "build:web": "node scripts/copy-zxing-wasm.mjs && expo export --platform web"
   },
   "dependencies": {
     "@expo-google-fonts/barlow": "^0.4.1",
     "@expo-google-fonts/barlow-condensed": "^0.4.1",
+    "@expo/metro-runtime": "~57.0.16",
     "@expo/vector-icons": "^15.0.3",
     "@react-native-async-storage/async-storage": "2.2.0",
+    "barcode-detector": "^3.2.5",
     "expo": "^57.0.0",
     "expo-camera": "~57.0.6",
     "expo-font": "~57.0.4",
@@ -22,9 +26,11 @@
     "expo-location": "~57.0.20",
     "expo-status-bar": "~57.0.1",
     "react": "19.2.3",
+    "react-dom": "19.2.3",
     "react-native": "0.86.3",
     "react-native-safe-area-context": "~5.7.0",
-    "react-native-svg": "15.15.4"
+    "react-native-svg": "15.15.4",
+    "react-native-web": "~0.21.4"
   },
   "devDependencies": {
     "@types/react": "~19.2.4",

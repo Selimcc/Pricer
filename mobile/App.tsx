@@ -22,6 +22,7 @@ import { StoreScreen } from "./src/screens/StoreScreen";
 import { StoresScreen } from "./src/screens/StoresScreen";
 import { AppProvider, type Route, type Tab, useApp } from "./src/state";
 import { colors, fonts, space } from "./src/theme";
+import "./src/webScanner";
 
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({

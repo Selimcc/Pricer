@@ -1,3 +1,5 @@
+import { Platform } from "react-native";
+
 import { API_KEY, API_URL, CONTRIBUTE_RADIUS_KM, SEARCH_RADIUS_KM } from "./config";
 import type {
   BasketComparison,
@@ -71,6 +73,19 @@ async function send(path: string, init: RequestInit): Promise<Response> {
     });
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/**
+ * Ajoute une photo au formulaire d'envoi. Sur téléphone, React Native accepte { uri, name, type } ;
+ * dans un navigateur, il faut un vrai fichier : on relit la photo (data: ou blob:) en Blob.
+ */
+async function appendPhoto(form: FormData, uri: string, name: string) {
+  if (Platform.OS === "web") {
+    const blob = await (await fetch(uri)).blob();
+    form.append("file", blob, name);
+  } else {
+    form.append("file", { uri, name, type: "image/jpeg" } as unknown as Blob);
   }
 }
 
@@ -164,18 +179,17 @@ export const api = {
     regular_price?: string | null;
   }) => request<ObservationResult>("/observations", { method: "POST", body: JSON.stringify(data) }),
 
-  uploadProof: (observationId: number, userId: string, photoUri: string) => {
+  uploadProof: async (observationId: number, userId: string, photoUri: string) => {
     const form = new FormData();
     form.append("user_id", userId);
-    // React Native accepte { uri, name, type } comme fichier
-    form.append("file", { uri: photoUri, name: "proof.jpg", type: "image/jpeg" } as unknown as Blob);
+    await appendPhoto(form, photoUri, "proof.jpg");
     return request<{ proof_image_url: string }>(`/observations/${observationId}/proof`, { method: "POST", body: form });
   },
 
-  uploadProductImage: (ean: string, userId: string, photoUri: string) => {
+  uploadProductImage: async (ean: string, userId: string, photoUri: string) => {
     const form = new FormData();
     form.append("user_id", userId);
-    form.append("file", { uri: photoUri, name: "product.jpg", type: "image/jpeg" } as unknown as Blob);
+    await appendPhoto(form, photoUri, "product.jpg");
     return request<Product>(`/products/${encodeURIComponent(ean)}/image`, { method: "POST", body: form });
   },
 
@@ -207,14 +221,14 @@ export const api = {
       `/observations/recent${qs({ limit, ...(coords ? { ...at(coords), radius_km: SEARCH_RADIUS_KM } : {}) })}`,
     ),
 
-  uploadReceipt: (userId: string, photoUri: string, coords?: Coords) => {
+  uploadReceipt: async (userId: string, photoUri: string, coords?: Coords) => {
     const form = new FormData();
     form.append("user_id", userId);
     if (coords) {
       form.append("latitude", String(coords.latitude));
       form.append("longitude", String(coords.longitude));
     }
-    form.append("file", { uri: photoUri, name: "ticket.jpg", type: "image/jpeg" } as unknown as Blob);
+    await appendPhoto(form, photoUri, "ticket.jpg");
     return request<Receipt>("/receipts", { method: "POST", body: form });
   },
 

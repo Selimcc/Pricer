@@ -33,6 +33,18 @@
         }
       ],
       "expo-font"
-    ]
+    ],
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "Pricer",
+      "shortName": "Pricer",
+      "lang": "fr",
+      "description": "Compare les prix des courses autour de toi : scanne un produit, vois où il est le moins cher.",
+      "themeColor": "#14213D",
+      "backgroundColor": "#ECEFF4",
+      "favicon": "./public/favicon.png"
+    },
+    "icon": "./assets/icon.png"
   }
 }

@@ -1,10 +1,13 @@
 export const APP_NAME = "Pricer";
 
+/** API en ligne (Vercel + Neon). */
+export const DEFAULT_API_URL = "https://pricer-nine.vercel.app";
+
 /**
- * Adresse de l'API : en ligne, l'adresse Vercel (https://…vercel.app) ; serveur maison,
- * l'adresse Wi-Fi du PC ou celle du tunnel. Modifiable ensuite dans l'onglet Moi.
+ * Adresse de l'API : par défaut l'API en ligne ; serveur maison, l'adresse Wi-Fi du PC ou celle
+ * du tunnel (EXPO_PUBLIC_API_URL). Modifiable ensuite dans l'onglet Moi.
  */
-export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? "http://192.168.1.100:8000").replace(/\/$/, "");
+export const API_URL = (process.env.EXPO_PUBLIC_API_URL || DEFAULT_API_URL).replace(/\/$/, "");
 
 /** Clé d'accès de l'API (même valeur que APP_API_KEY côté serveur). */
 export const API_KEY = process.env.EXPO_PUBLIC_API_KEY ?? "";
