@@ -1,10 +1,10 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Image,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -16,13 +16,36 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { ApiError, api } from "../api";
-import { distance, parsePrice, PROMO_TYPES } from "../format";
+import { ApiError, api, isNetworkError, type ObservationInput } from "../api";
+import { distance, haversineKm, parsePrice, PROMO_TYPES } from "../format";
+import { enqueue, newRef } from "../outbox";
+import { persistablePhoto } from "../photo";
 import { useApp } from "../state";
 import { colors, fonts, radius, space, type } from "../theme";
-import type { Product, PromotionType, Store } from "../types";
+import type { Coords, Product, PromotionType, Store } from "../types";
 import { Button, Chip, ErrorBox, IconButton, Loading, ProductThumb, Row } from "../ui";
+import { AppModal } from "./AppModal";
 import { ProofCamera } from "./ProofCamera";
+
+/** Derniers magasins chargés : en magasin sans réseau, on peut quand même choisir le sien. */
+const STORES_CACHE = "pricer.lastStores";
+const STORES_CACHE_MAX_KM = 2;
+const STORES_CACHE_MAX_DAYS = 14;
+
+type CachedStores = { coords: Coords; stores: Store[]; savedAt: number };
+
+async function cachedStoresNear(here: Coords): Promise<Store[] | null> {
+  try {
+    const raw = await AsyncStorage.getItem(STORES_CACHE);
+    if (!raw) return null;
+    const cached = JSON.parse(raw) as CachedStores;
+    const fresh = Date.now() - cached.savedAt < STORES_CACHE_MAX_DAYS * 86_400_000;
+    const near = haversineKm(here, cached.coords) <= STORES_CACHE_MAX_KM;
+    return fresh && near && cached.stores.length ? cached.stores : null;
+  } catch {
+    return null;
+  }
+}
 
 const HERE_KM = 0.3;
 
@@ -39,7 +62,7 @@ export function ContributeSheet({
   onDone: () => void;
   preferredStoreId?: number;
 }) {
-  const { userId, refreshLocation, locationMode, showToast } = useApp();
+  const { userId, coords, locateNow, showToast } = useApp();
   const insets = useSafeAreaInsets();
   const [stores, setStores] = useState<Store[] | null>(null);
   const [storesError, setStoresError] = useState<string | null>(null);
@@ -53,25 +76,44 @@ export function ContributeSheet({
   const [cameraOpen, setCameraOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [position, setPosition] = useState<{ latitude: number; longitude: number } | null>(null);
+  // Position GPS du moment (vérification « sur place ») ; null si refusée ou indisponible.
+  const [gps, setGps] = useState<Coords | null>(null);
+  const [storesFromCache, setStoresFromCache] = useState(false);
+  const ref = useRef(newRef());
+
+  function choose(list: Store[]) {
+    setStores(list);
+    const preferred = list.find((s) => s.id === preferredStoreId);
+    setStoreId(preferred?.id ?? list[0]?.id ?? null);
+  }
 
   async function loadStores() {
     setStores(null);
     setStoresError(null);
+    setStoresFromCache(false);
+    const position = await locateNow();
+    setGps(position);
+    const here = position ?? coords;
     try {
-      const here = await refreshLocation();
-      setPosition(here);
       const list = await api.nearbyStores(here);
-      setStores(list);
-      const preferred = list.find((s) => s.id === preferredStoreId);
-      setStoreId(preferred?.id ?? list[0]?.id ?? null);
+      choose(list);
+      AsyncStorage.setItem(STORES_CACHE, JSON.stringify({ coords: here, stores: list, savedAt: Date.now() } satisfies CachedStores)).catch(
+        () => {},
+      );
     } catch (e) {
-      setStoresError(e instanceof Error ? e.message : "Magasins indisponibles.");
+      const cached = isNetworkError(e) ? await cachedStoresNear(here) : null;
+      if (cached) {
+        choose(cached);
+        setStoresFromCache(true);
+      } else {
+        setStoresError(e instanceof Error ? e.message : "Magasins indisponibles.");
+      }
     }
   }
 
   useEffect(() => {
     if (visible) {
+      ref.current = newRef();
       setPrice("");
       setPromo(false);
       setRegular("");
@@ -95,22 +137,50 @@ export function ContributeSheet({
   const parsedRegular = regular ? parsePrice(regular) : null;
   const canPublish = !!parsed && !!storeId && !saving;
 
+  /** Pas de réseau : le relevé est gardé et partira tout seul (avec l'heure du relevé). */
+  async function keepForLater(input: Omit<ObservationInput, "observed_at" | "client_ref">) {
+    const store = stores?.find((s) => s.id === input.store_id);
+    let kept: string | null = null;
+    try {
+      kept = photo ? await persistablePhoto(photo) : null;
+    } catch {
+      kept = null;
+    }
+    const { photosDropped } = await enqueue({
+      ref: ref.current,
+      observedAt: new Date().toISOString(),
+      input,
+      photo: kept,
+      productName: product.name,
+      storeName: store?.chain ?? "magasin",
+    });
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    showToast(
+      photosDropped || (photo && !kept)
+        ? "Pas de réseau : ton relevé partira dès que possible (sans photo, mémoire pleine)."
+        : "Pas de réseau : ton relevé est gardé et partira tout seul dès que possible.",
+      "info",
+    );
+    onDone();
+  }
+
   async function publish() {
     if (!parsed || !storeId) return;
     setSaving(true);
     setError(null);
+    const input = {
+      ean: product.ean,
+      store_id: storeId,
+      price: parsed,
+      user_id: userId,
+      latitude: gps?.latitude,
+      longitude: gps?.longitude,
+      is_promotion: promo,
+      promotion_type: promo ? promoType : null,
+      regular_price: promo ? parsedRegular : null,
+    };
     try {
-      const result = await api.createObservation({
-        ean: product.ean,
-        store_id: storeId,
-        price: parsed,
-        user_id: userId,
-        latitude: locationMode === "gps" ? position?.latitude : undefined,
-        longitude: locationMode === "gps" ? position?.longitude : undefined,
-        is_promotion: promo,
-        promotion_type: promo ? promoType : null,
-        regular_price: promo ? parsedRegular : null,
-      });
+      const result = await api.createObservation({ ...input, client_ref: ref.current });
       let message = result.message;
       if (photo) {
         try {
@@ -124,6 +194,10 @@ export function ContributeSheet({
       showToast(message, result.flagged ? "info" : "success");
       onDone();
     } catch (e) {
+      if (isNetworkError(e)) {
+        await keepForLater(input).catch(() => setError("Pas de réseau, et le relevé n'a pas pu être gardé. Réessaie."));
+        return;
+      }
       setError(e instanceof ApiError || e instanceof Error ? e.message : "Le prix n'a pas pu être publié.");
     } finally {
       setSaving(false);
@@ -131,7 +205,7 @@ export function ContributeSheet({
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <AppModal visible={visible} onClose={onClose}>
       <KeyboardAvoidingView style={styles.sheet} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <View style={[styles.head, Platform.OS === "android" && { paddingTop: insets.top + space.md }]}>
           <ProductThumb uri={product.image_url} size={44} />
@@ -159,7 +233,7 @@ export function ContributeSheet({
             <View style={styles.storeList}>
               {shownStores.map((s) => {
                 const selected = s.id === storeId;
-                const here = (s.distance_km ?? 99) <= HERE_KM && locationMode === "gps";
+                const here = (s.distance_km ?? 99) <= HERE_KM && !!gps && !storesFromCache;
                 return (
                   <Pressable
                     key={s.id}
@@ -263,7 +337,12 @@ export function ContributeSheet({
             />
           )}
 
-          {locationMode !== "gps" && (
+          {storesFromCache && (
+            <Text style={[type.tiny, { marginTop: space.sm }]}>
+              Pas de réseau : magasins enregistrés lors de ta dernière connexion. Ton relevé partira dès que possible.
+            </Text>
+          )}
+          {!gps && stores && (
             <Text style={[type.tiny, { marginTop: space.sm }]}>
               Position GPS indisponible : ton relevé sera publié, mais sans la vérification « sur place ».
             </Text>
@@ -284,7 +363,7 @@ export function ContributeSheet({
           setCameraOpen(false);
         }}
       />
-    </Modal>
+    </AppModal>
   );
 }
 

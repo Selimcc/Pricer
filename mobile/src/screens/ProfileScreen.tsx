@@ -2,15 +2,18 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
 import { ApiError, api } from "../api";
+import { PlacePicker } from "../components/PlacePicker";
 import { API_KEY, API_URL, FORCE_DEMO_LOCATION } from "../config";
 import { relativeDate } from "../format";
+import { APP_VERSION } from "../platform";
 import { useApp } from "../state";
 import { colors, fonts, radius, space, type } from "../theme";
 import type { Contributions, ReceiptSummary } from "../types";
 import { Button, EmptyState, ErrorBox, Header, Loading, PriceTag, ProductThumb, Row, SectionTitle } from "../ui";
 
 export function ProfileScreen() {
-  const { userId, push, useDemoLocation, setUseDemoLocation, locationMode } = useApp();
+  const { userId, push, useDemoLocation, setUseDemoLocation, locationMode, placeLabel, server } = useApp();
+  const [placePicker, setPlacePicker] = useState(false);
   const [data, setData] = useState<Contributions | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [receipts, setReceipts] = useState<ReceiptSummary[]>([]);
@@ -135,15 +138,35 @@ export function ProfileScreen() {
             />
           </Row>
           <View style={styles.setting}>
-            <Text style={type.bodyStrong}>Localisation</Text>
+            <Row style={{ justifyContent: "space-between" }}>
+              <Text style={type.bodyStrong}>Où chercher les prix</Text>
+              <Pressable onPress={() => setPlacePicker(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Changer le lieu">
+                <Text style={[type.small, { color: colors.ink, fontFamily: fonts.semibold }]}>Changer</Text>
+              </Pressable>
+            </Row>
             <Text style={type.tiny}>
-              {locationMode === "gps" ? "Active" : locationMode === "denied" ? "Refusée ou indisponible" : locationMode === "demo" ? "Démo" : "En cours"}
+              {locationMode === "gps"
+                ? `Ta position${placeLabel ? ` (${placeLabel})` : ""}`
+                : locationMode === "manual"
+                  ? `Ville choisie : ${placeLabel ?? "?"}`
+                  : locationMode === "demo"
+                    ? "Position de démo (Paris centre)"
+                    : locationMode === "denied"
+                      ? "Localisation refusée ou indisponible : choisis une ville"
+                      : "Localisation en cours…"}
             </Text>
           </View>
           <ServerSetting />
-          <View style={[styles.setting, { borderBottomWidth: 0 }]}>
+          <View style={styles.setting}>
             <Text style={type.bodyStrong}>Identifiant anonyme</Text>
             <Text style={type.tiny}>{userId}. Aucun compte, aucune donnée personnelle.</Text>
+          </View>
+          <View style={[styles.setting, { borderBottomWidth: 0 }]}>
+            <Text style={type.bodyStrong}>Version</Text>
+            <Text style={type.tiny}>
+              Pricer {APP_VERSION}
+              {server ? ` · serveur ${server.version}` : ""}
+            </Text>
           </View>
         </View>
         <Text style={[type.tiny, { marginTop: space.lg }]}>
@@ -151,6 +174,7 @@ export function ProfileScreen() {
           licence ODbL.
         </Text>
       </ScrollView>
+      <PlacePicker visible={placePicker} onClose={() => setPlacePicker(false)} />
     </View>
   );
 }

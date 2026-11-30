@@ -170,7 +170,7 @@ export type Contributions = {
 
 export type ObservationResult = {
   id: number;
-  status: "created" | "updated";
+  status: "created" | "updated" | "duplicate";
   gps_verified: boolean;
   gps_distance_m: number | null;
   flagged: boolean;

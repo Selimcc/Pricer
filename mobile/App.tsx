@@ -4,13 +4,17 @@ import { Barlow_600SemiBold } from "@expo-google-fonts/barlow/600SemiBold";
 import { Barlow_700Bold } from "@expo-google-fonts/barlow/700Bold";
 import { BarlowCondensed_700Bold } from "@expo-google-fonts/barlow-condensed/700Bold";
 import { BarlowCondensed_800ExtraBold } from "@expo-google-fonts/barlow-condensed/800ExtraBold";
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect } from "react";
 import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ErrorBoundary } from "./src/components/ErrorBoundary";
+import { API_URL } from "./src/config";
+import { installGlobalErrorHandlers } from "./src/errors";
+import { isWeb } from "./src/platform";
 import { CreateProductScreen } from "./src/screens/CreateProductScreen";
 import { HomeScreen } from "./src/screens/HomeScreen";
 import { ListScreen } from "./src/screens/ListScreen";
@@ -20,9 +24,12 @@ import { ReceiptScreen } from "./src/screens/ReceiptScreen";
 import { ScannerScreen } from "./src/screens/ScannerScreen";
 import { StoreScreen } from "./src/screens/StoreScreen";
 import { StoresScreen } from "./src/screens/StoresScreen";
+import { WelcomeScreen } from "./src/screens/WelcomeScreen";
 import { AppProvider, type Route, type Tab, useApp } from "./src/state";
-import { colors, fonts, space } from "./src/theme";
+import { colors, fonts, radius, space } from "./src/theme";
 import "./src/webScanner";
+
+installGlobalErrorHandlers();
 
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({
@@ -47,14 +54,28 @@ export default function App() {
     <SafeAreaProvider>
       <AppProvider>
         <StatusBar style="dark" />
-        <Root />
+        <WebFrame>
+          <ErrorBoundary>
+            <Root />
+          </ErrorBoundary>
+        </WebFrame>
       </AppProvider>
     </SafeAreaProvider>
   );
 }
 
+/** Version web sur grand écran : l'app garde la largeur d'un téléphone, centrée. */
+function WebFrame({ children }: { children: React.ReactNode }) {
+  if (!isWeb) return <>{children}</>;
+  return (
+    <View style={styles.webPage}>
+      <View style={styles.webColumn}>{children}</View>
+    </View>
+  );
+}
+
 function Root() {
-  const { ready, tab, stack, pop } = useApp();
+  const { ready, tab, stack, pop, access, apiKey, serverUrl } = useApp();
 
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -75,20 +96,66 @@ function Root() {
     );
   }
 
+  // Il faut une clé d'accès : écran d'accueil. Sans clé enregistrée sur l'API en ligne, on
+  // l'affiche tout de suite plutôt qu'après la vérification (pas d'éclair de l'accueil), et
+  // aussi hors ligne : sans clé, rien ne pourrait s'afficher.
+  const needsKey = access === "key_required" || (access !== "ok" && !apiKey && serverUrl === API_URL);
+  if (needsKey) {
+    return (
+      <View style={styles.root}>
+        <WelcomeScreen />
+        <ToastView />
+      </View>
+    );
+  }
+
   const top = stack[stack.length - 1];
+  const routeKey = top ? stack.length + JSON.stringify(top) : "";
   return (
     <View style={styles.root}>
       {top ? (
-        <RouteView route={top} key={stack.length + JSON.stringify(top)} />
+        <ErrorBoundary key={routeKey} onBack={pop}>
+          <RouteView route={top} />
+        </ErrorBoundary>
       ) : (
         <>
           <View style={{ flex: 1 }}>
-            <TabView tab={tab} />
+            <ErrorBoundary key={tab}>
+              <TabView tab={tab} />
+            </ErrorBoundary>
           </View>
+          <Banners />
           <TabBar />
         </>
       )}
+      {top ? <Banners bottomInset /> : null}
       <ToastView />
+    </View>
+  );
+}
+
+/** Hors ligne, nouvelle version prête : un bandeau discret en bas de l'écran. */
+function Banners({ bottomInset }: { bottomInset?: boolean }) {
+  const { online, updateReady, applyUpdate } = useApp();
+  const insets = useSafeAreaInsets();
+  if (online && !updateReady) return null;
+  return (
+    <View style={[styles.banners, bottomInset && { paddingBottom: insets.bottom }]}>
+      {!online && (
+        <View style={styles.offline} accessibilityLiveRegion="polite">
+          <Ionicons name="cloud-offline-outline" size={16} color={colors.white} />
+          <Text style={styles.offlineText}>Hors ligne : tu vois les dernières données enregistrées.</Text>
+        </View>
+      )}
+      {updateReady && (
+        <View style={styles.update} accessibilityLiveRegion="polite">
+          <Ionicons name="sparkles-outline" size={18} color={colors.promoInk} />
+          <Text style={styles.updateText}>Une nouvelle version de Pricer est prête.</Text>
+          <Pressable onPress={applyUpdate} style={styles.updateButton} accessibilityRole="button">
+            <Text style={styles.updateButtonText}>Mettre à jour</Text>
+          </Pressable>
+        </View>
+      )}
     </View>
   );
 }
@@ -189,6 +256,39 @@ function ToastView() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
+  webPage: { flex: 1, alignItems: "center", backgroundColor: "#D5DBE6" },
+  webColumn: {
+    flex: 1,
+    width: "100%",
+    maxWidth: 480,
+    backgroundColor: colors.bg,
+    overflow: "hidden",
+    shadowColor: "#14213D",
+    shadowOpacity: 0.12,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  banners: { gap: 1 },
+  offline: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    backgroundColor: colors.inkSoft,
+  },
+  offlineText: { flex: 1, fontFamily: fonts.medium, fontSize: 13, color: colors.white },
+  update: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    backgroundColor: colors.promo,
+  },
+  updateText: { flex: 1, fontFamily: fonts.semibold, fontSize: 14, color: colors.promoInk },
+  updateButton: { backgroundColor: colors.navy, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 6 },
+  updateButtonText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.white },
   center: { alignItems: "center", justifyContent: "center" },
   tabBar: {
     flexDirection: "row",

@@ -1,10 +1,11 @@
-import { Ionicons } from "@expo/vector-icons";
-import * as Location from "expo-location";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ApiError, api } from "../api";
+import { InstallHint } from "../components/InstallHint";
+import { PlacePicker } from "../components/PlacePicker";
 import { APP_NAME } from "../config";
 import { distance, isValidBarcode, relativeDate } from "../format";
 import { useApp } from "../state";
@@ -13,22 +14,23 @@ import type { RecentObservation } from "../types";
 import { Button, PriceTag, ProductThumb, PromoSticker, Row, SectionTitle } from "../ui";
 
 export function HomeScreen() {
-  const { push, setTab, recent, coords, locationMode, refreshLocation } = useApp();
+  const { push, setTab, recent, coords, locationMode, placeLabel, around, server, online, pendingCount, flushOutbox } = useApp();
   const insets = useSafeAreaInsets();
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState<string | null>(null);
-  const [place, setPlace] = useState<string | null>(null);
+  const [placePicker, setPlacePicker] = useState(false);
+  const [sending, setSending] = useState(false);
   const [feed, setFeed] = useState<RecentObservation[]>([]);
   const [feedIsLocal, setFeedIsLocal] = useState(false);
   const [serverProblem, setServerProblem] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  // Prix autour de toi d'abord ; s'il n'y en a aucun, les derniers prix relevés ailleurs.
-  // C'est aussi le premier appel au serveur : s'il échoue, on le dit tout de suite.
+  // Prix autour de toi d'abord ; s'il n'y en a aucun (ou sans position), les derniers prix
+  // relevés partout. C'est aussi le premier appel au serveur : s'il échoue, on le dit tout de suite.
   useEffect(() => {
+    if (locationMode === "pending") return;
     let cancelled = false;
-    api
-      .recentObservations(8, coords)
+    (locationMode === "denied" ? Promise.resolve([] as RecentObservation[]) : api.recentObservations(8, coords))
       .then(async (local) => {
         const rows = local.length ? local : await api.recentObservations(6);
         if (!cancelled) {
@@ -46,17 +48,7 @@ export function HomeScreen() {
     return () => {
       cancelled = true;
     };
-  }, [coords.latitude, coords.longitude, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (locationMode !== "gps") {
-      setPlace(null);
-      return;
-    }
-    Location.reverseGeocodeAsync(coords)
-      .then((r) => setPlace(r[0]?.city || r[0]?.subregion || null))
-      .catch(() => setPlace(null));
-  }, [coords.latitude, coords.longitude, locationMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [coords.latitude, coords.longitude, locationMode === "pending", locationMode === "denied", attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function searchCode() {
     const clean = code.replace(/\D/g, "");
@@ -70,11 +62,13 @@ export function HomeScreen() {
   }
 
   const locationText =
-    locationMode === "gps"
-      ? place ?? "Position trouvée"
-      : locationMode === "pending"
-        ? "Localisation…"
-        : "Position de démo";
+    placeLabel ?? (locationMode === "gps" ? "Position trouvée" : locationMode === "pending" ? "Localisation…" : "Choisir une ville");
+
+  async function sendPending() {
+    setSending(true);
+    await flushOutbox();
+    setSending(false);
+  }
 
   return (
     <ScrollView
@@ -85,11 +79,16 @@ export function HomeScreen() {
       <View style={styles.pad}>
         <Row style={{ justifyContent: "space-between" }}>
           <Text style={styles.brand}>{APP_NAME}</Text>
-          <Pressable onPress={refreshLocation} style={styles.place} accessibilityRole="button" accessibilityLabel="Actualiser ma position">
+          <Pressable
+            onPress={() => setPlacePicker(true)}
+            style={styles.place}
+            accessibilityRole="button"
+            accessibilityLabel={`Lieu des prix : ${locationText}. Changer`}
+          >
             <Ionicons
-              name={locationMode === "gps" ? "location" : "location-outline"}
+              name={locationMode === "gps" ? "location" : locationMode === "manual" ? "business-outline" : "location-outline"}
               size={15}
-              color={locationMode === "gps" ? colors.good : colors.muted}
+              color={locationMode === "gps" ? colors.good : locationMode === "manual" ? colors.ink : colors.muted}
             />
             <Text style={[type.tiny, { color: colors.ink }]} numberOfLines={1}>
               {locationText}
@@ -99,7 +98,37 @@ export function HomeScreen() {
 
         <Text style={styles.lead}>Le vrai prix, dans les magasins autour de toi.</Text>
 
-        {serverProblem && (
+        {locationMode === "denied" && (
+          <View style={styles.ask}>
+            <View style={styles.askIcon}>
+              <Ionicons name="location-outline" size={22} color={colors.ink} />
+            </View>
+            <View style={{ flex: 1, gap: space.sm }}>
+              <Text style={type.bodyStrong}>Où fais-tu tes courses ?</Text>
+              <Text style={type.small}>Ta position n'est pas disponible. Choisis ta ville pour voir les magasins et les prix autour.</Text>
+              <Button label="Choisir ma ville" icon="search" compact onPress={() => setPlacePicker(true)} style={{ alignSelf: "flex-start" }} />
+            </View>
+          </View>
+        )}
+
+        {pendingCount > 0 && (
+          <View style={styles.pending} accessibilityLiveRegion="polite">
+            <Ionicons name="time-outline" size={20} color={colors.ink} />
+            <View style={{ flex: 1, gap: space.sm }}>
+              <Text style={type.small}>
+                <Text style={{ fontFamily: fonts.semibold, color: colors.ink }}>
+                  {pendingCount} relevé{pendingCount > 1 ? "s" : ""} en attente d'envoi.
+                </Text>{" "}
+                {online ? "Ils partent automatiquement." : "Ils partiront dès que le réseau revient."}
+              </Text>
+              {online && (
+                <Button label="Envoyer maintenant" variant="secondary" compact loading={sending} onPress={sendPending} style={{ alignSelf: "flex-start" }} />
+              )}
+            </View>
+          </View>
+        )}
+
+        {serverProblem && online && (
           <View style={styles.serverProblem} accessibilityLiveRegion="polite">
             <Ionicons name="cloud-offline-outline" size={20} color={colors.bad} />
             <View style={{ flex: 1, gap: space.sm }}>
@@ -154,20 +183,26 @@ export function HomeScreen() {
         </View>
         {codeError && <Text style={[type.tiny, { color: colors.bad, marginTop: space.xs }]}>{codeError}</Text>}
 
-        {/* Ticket de caisse */}
-        <Pressable onPress={() => push({ name: "receipt" })} style={styles.listCard} accessibilityRole="button">
-          <View style={[styles.listIcon, { backgroundColor: colors.navySoft }]}>
-            <Ionicons name="receipt-outline" size={22} color={colors.ink} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={type.bodyStrong}>Scanner un ticket de caisse</Text>
-            <Text style={type.small}>Tous les prix de tes courses partagés en une photo.</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color={colors.muted} />
-        </Pressable>
+        {/* Ticket de caisse (seulement si le serveur sait les lire) */}
+        {server?.receipts && (
+          <Pressable onPress={() => push({ name: "receipt" })} style={styles.listCard} accessibilityRole="button">
+            <View style={[styles.listIcon, { backgroundColor: colors.navySoft }]}>
+              <Ionicons name="receipt-outline" size={22} color={colors.ink} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={type.bodyStrong}>Scanner un ticket de caisse</Text>
+              <Text style={type.small}>Tous les prix de tes courses partagés en une photo.</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.muted} />
+          </Pressable>
+        )}
 
         {/* Liste */}
-        <Pressable onPress={() => setTab("list")} style={[styles.listCard, { marginTop: space.md }]} accessibilityRole="button">
+        <Pressable
+          onPress={() => setTab("list")}
+          style={[styles.listCard, server?.receipts && { marginTop: space.md }]}
+          accessibilityRole="button"
+        >
           <View style={styles.listIcon}>
             <Ionicons name="cart-outline" size={22} color={colors.ink} />
           </View>
@@ -178,14 +213,16 @@ export function HomeScreen() {
           <Ionicons name="chevron-forward" size={20} color={colors.muted} />
         </Pressable>
 
-        {locationMode !== "gps" && locationMode !== "pending" && (
+        {locationMode === "demo" && (
           <Pressable onPress={() => setTab("me")} style={styles.notice} accessibilityRole="button">
             <Ionicons name="information-circle-outline" size={20} color={colors.inkSoft} />
             <Text style={[type.small, { flex: 1, color: colors.inkSoft }]}>
-              Sans ta position, les prix sont calculés autour de Paris centre (démo). Réglages dans l'onglet Moi.
+              Position de démo active : les prix sont calculés autour de Paris centre. Désactivable dans l'onglet Moi.
             </Text>
           </Pressable>
         )}
+
+        <InstallHint />
       </View>
 
       {recent.length > 0 && (
@@ -208,7 +245,7 @@ export function HomeScreen() {
 
       {feed.length > 0 && (
         <View style={styles.pad}>
-          <SectionTitle>{feedIsLocal ? "Prix relevés autour de toi" : "Derniers prix relevés"}</SectionTitle>
+          <SectionTitle>{feedIsLocal ? `Prix relevés ${around}` : "Derniers prix relevés"}</SectionTitle>
           <View style={styles.feed}>
             {feed.map((o) => (
               <Pressable key={o.id} onPress={() => push({ name: "product", ean: o.ean })} style={styles.feedRow}>
@@ -230,6 +267,8 @@ export function HomeScreen() {
           </View>
         </View>
       )}
+
+      <PlacePicker visible={placePicker} onClose={() => setPlacePicker(false)} />
     </ScrollView>
   );
 }
@@ -296,6 +335,32 @@ const styles = StyleSheet.create({
     padding: space.md,
     borderRadius: radius.md,
     backgroundColor: colors.badSoft,
+  },
+  ask: {
+    flexDirection: "row",
+    gap: space.md,
+    marginBottom: space.lg,
+    padding: space.lg,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 2,
+    borderColor: colors.promo,
+  },
+  askIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.promo,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pending: {
+    flexDirection: "row",
+    gap: space.sm,
+    marginBottom: space.lg,
+    padding: space.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.navySoft,
   },
   notice: {
     flexDirection: "row",

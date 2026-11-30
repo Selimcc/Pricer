@@ -56,3 +56,12 @@ export const PROMO_TYPES: { value: string; label: string }[] = [
   { value: "clearance", label: "Date courte" },
   { value: "coupon", label: "Bon de réduction" },
 ];
+
+/** Distance à vol d'oiseau entre deux points, en kilomètres. */
+export function haversineKm(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
+  const rad = Math.PI / 180;
+  const dLat = (b.latitude - a.latitude) * rad;
+  const dLon = (b.longitude - a.longitude) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.latitude * rad) * Math.cos(b.latitude * rad) * Math.sin(dLon / 2) ** 2;
+  return 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
+}

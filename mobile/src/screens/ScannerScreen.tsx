@@ -1,11 +1,13 @@
-import { CameraView, useCameraPermissions, type BarcodeScanningResult } from "expo-camera";
+import { useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import React, { useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ApiError, api } from "../api";
+import { BarcodeCamera } from "../components/BarcodeCamera";
 import { isValidBarcode } from "../format";
+import { isWeb } from "../platform";
 import { useApp } from "../state";
 import { colors, fonts, space, type } from "../theme";
 import { Button, EmptyState, IconButton } from "../ui";
@@ -14,13 +16,14 @@ export function ScannerScreen({ mode }: { mode: "lookup" | "list" }) {
   const { replace, pop, userId, showToast, bumpList } = useApp();
   const [permission, requestPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false);
+  const [torchAvailable, setTorchAvailable] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [added, setAdded] = useState(0);
   const busy = useRef(false);
   const lastCode = useRef<{ code: string; at: number } | null>(null);
   const insets = useSafeAreaInsets();
 
-  async function onScan({ data }: BarcodeScanningResult) {
+  async function onScan(data: string) {
     if (busy.current) return;
     const code = data.replace(/\D/g, "");
     if (!isValidBarcode(code)) {
@@ -55,9 +58,10 @@ export function ScannerScreen({ mode }: { mode: "lookup" | "list" }) {
     }
   }
 
-  if (!permission) return <View style={styles.dark} />;
+  // Dans le navigateur, la caméra demande elle-même l'autorisation (et explique un refus).
+  if (!isWeb && !permission) return <View style={styles.dark} />;
 
-  if (!permission.granted) {
+  if (!isWeb && !permission?.granted) {
     return (
       <View style={[styles.permission, { paddingTop: insets.top + space.lg }]}>
         <View style={{ alignSelf: "flex-start" }}>
@@ -75,22 +79,20 @@ export function ScannerScreen({ mode }: { mode: "lookup" | "list" }) {
 
   return (
     <View style={styles.dark}>
-      <CameraView
-        style={StyleSheet.absoluteFill}
-        facing="back"
-        enableTorch={torch}
-        onBarcodeScanned={onScan}
-        barcodeScannerSettings={{ barcodeTypes: ["ean13", "ean8", "upc_a", "upc_e"] }}
-      />
+      <BarcodeCamera style={StyleSheet.absoluteFill} torch={torch} onTorchAvailable={setTorchAvailable} onScan={onScan} />
       <View style={[styles.top, { paddingTop: insets.top + space.sm }]}>
         <IconButton icon="close" label="Fermer le scanner" tone="glass" onPress={pop} />
         <Text style={styles.title}>{mode === "list" ? "Ajouter à ma liste" : "Scanner un produit"}</Text>
-        <IconButton
-          icon={torch ? "flash" : "flash-outline"}
-          label={torch ? "Éteindre la lampe" : "Allumer la lampe"}
-          tone="glass"
-          onPress={() => setTorch((t) => !t)}
-        />
+        {torchAvailable ? (
+          <IconButton
+            icon={torch ? "flash" : "flash-outline"}
+            label={torch ? "Éteindre la lampe" : "Allumer la lampe"}
+            tone="glass"
+            onPress={() => setTorch((t) => !t)}
+          />
+        ) : (
+          <View style={{ width: 42 }} />
+        )}
       </View>
 
       <View style={styles.frameWrap} pointerEvents="none">

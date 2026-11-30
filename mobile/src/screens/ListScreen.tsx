@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
@@ -247,11 +247,12 @@ function ItemRow({
 }
 
 function BasketView({ basket }: { basket: BasketComparison }) {
+  const { around } = useApp();
   const [best, ...others] = basket.stores;
   if (!best) {
     return (
       <Text style={type.small}>
-        Aucun prix connu autour de toi pour ces produits. Relève-les en magasin : ta prochaine liste en profitera.
+        Aucun prix connu {around} pour ces produits. Relève-les en magasin : ta prochaine liste en profitera.
       </Text>
     );
   }
@@ -325,7 +326,7 @@ function BasketView({ basket }: { basket: BasketComparison }) {
       )}
       {basket.unpriced.length > 0 && (
         <Text style={type.small}>
-          Pas encore de prix autour de toi pour : {basket.unpriced.map((u) => u.name).join(", ")}. Relève-les en magasin !
+          Pas encore de prix {around} pour : {basket.unpriced.map((u) => u.name).join(", ")}. Relève-les en magasin !
         </Text>
       )}
     </View>

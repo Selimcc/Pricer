@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
 import React, { useCallback, useEffect, useState } from "react";
 import { Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -30,7 +30,7 @@ import {
 } from "../ui";
 
 export function ProductScreen({ ean }: { ean: string }) {
-  const { pop, replace, push, coords, userId, rememberProduct, showToast, bumpList, locationMode } = useApp();
+  const { pop, replace, push, coords, userId, rememberProduct, showToast, bumpList, locationMode, placeLabel, around } = useApp();
   const insets = useSafeAreaInsets();
   const [product, setProduct] = useState<Product | null>(null);
   const [comparison, setComparison] = useState<Comparison | null>(null);
@@ -234,14 +234,14 @@ export function ProductScreen({ ean }: { ean: string }) {
         </View>
 
         <View style={styles.pad}>
-          {!comparison && loadingPrices && <Loading text="Recherche des prix autour de toi…" />}
+          {!comparison && loadingPrices && <Loading text={`Recherche des prix ${around}…`} />}
           {error && comparison === null && !loadingPrices && <ErrorBox message={error.message} onRetry={loadPrices} />}
 
           {/* Meilleur prix */}
           {best && (
             <View style={styles.best}>
               <Text style={styles.bestLabel}>
-                {results.length > 1 ? "Le moins cher autour de toi" : "Seul prix connu autour de toi"}
+                {results.length > 1 ? `Le moins cher ${around}` : `Seul prix connu ${around}`}
               </Text>
               <Row style={{ alignItems: "flex-start", justifyContent: "space-between" }}>
                 <View style={{ gap: space.xs }}>
@@ -302,7 +302,7 @@ export function ProductScreen({ ean }: { ean: string }) {
                 text={
                   comparison.area.osm_import === "failed" && comparison.area.stores_in_area === 0
                     ? "La carte des magasins n'a pas pu être chargée (OpenStreetMap). Réessaie dans un moment."
-                    : "Personne n'a encore relevé ce produit dans les magasins autour de toi. Tu es en magasin ? Relève le prix affiché : tu seras le premier."
+                    : `Personne n'a encore relevé ce produit dans les magasins ${around}. Tu es en magasin ? Relève le prix affiché : tu seras le premier.`
                 }
               />
               {comparison.fallback && comparison.fallback.results.length > 0 && (
@@ -410,9 +410,13 @@ export function ProductScreen({ ean }: { ean: string }) {
             </Text>
           ) : null}
 
-          {locationMode !== "gps" && (
+          {locationMode !== "gps" && locationMode !== "pending" && (
             <Text style={[type.tiny, { marginTop: space.lg }]}>
-              Prix calculés autour d'une position de démo (Paris centre). Active la localisation pour voir tes magasins.
+              {locationMode === "manual" && placeLabel
+                ? `Prix autour de ${placeLabel}, la ville choisie. Change-la depuis l'accueil.`
+                : locationMode === "demo"
+                  ? "Prix calculés autour d'une position de démo (Paris centre). Désactivable dans l'onglet Moi."
+                  : "Position inconnue : prix calculés autour de Paris centre. Choisis ta ville depuis l'accueil."}
             </Text>
           )}
           <Text style={[type.tiny, { marginTop: space.lg }]}>
