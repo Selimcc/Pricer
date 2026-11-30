@@ -12,7 +12,7 @@ from app.db import get_db
 from app.models import ObservationVote, PriceObservation, Product, ShoppingListItem, Store
 from app.routers.deps import api_error, resolve_product, valid_user_id
 from app.schemas import ListItemCreate, ListItemUpdate, ProductOut
-from app.services import equivalents, geo, osm, pricing
+from app.services import equivalents, geo, osm, pricing, reputation
 from app.services.providers import sync_products_prices
 
 router = APIRouter(prefix="/users/{user_id}", tags=["Utilisateur"])
@@ -231,6 +231,7 @@ def contributions(user_id: str = Depends(valid_user_id), limit: int = Query(20, 
     return {
         "user_id": user_id,
         "price_count": count,
+        "reliability": reputation.reliability(db, [user_id])[user_id],
         "confirmations_received": confirmations,
         "votes_cast": votes_cast,
         "store_count": stores,
