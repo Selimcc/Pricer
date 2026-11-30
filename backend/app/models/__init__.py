@@ -1,4 +1,5 @@
 from app.models.models import (  # noqa: F401
+    ClientError,
     ObservationVote,
     OnlineCatalogUrl,
     OnlineOffer,

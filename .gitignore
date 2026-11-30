@@ -19,3 +19,6 @@ uploads/
 
 # Version web : copié depuis node_modules au build (scripts/copy-zxing-wasm.mjs)
 mobile/public/zxing_reader.wasm
+
+# Tests de bout en bout de la version web : captures d'écran
+mobile/e2e/shots/

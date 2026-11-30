@@ -15,7 +15,7 @@ from app.services.receipts import ocr
 
 router = APIRouter(tags=["Système"])
 
-API_VERSION = "0.8.0"
+API_VERSION = "0.9.0"
 DASHBOARD_FILE = Path(__file__).resolve().parent.parent / "static" / "dashboard.html"
 
 

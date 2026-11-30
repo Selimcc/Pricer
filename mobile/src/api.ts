@@ -23,8 +23,37 @@ import type {
 export class ApiError extends Error {
   constructor(public code: string, message: string, public status = 0) {
     super(message);
+    this.name = "ApiError";
   }
 }
+
+/** Pas de réseau, ou serveur injoignable : rien à voir avec la demande elle-même. */
+export const isNetworkError = (e: unknown) => e instanceof ApiError && (e.code === "network" || e.code === "tunnel_down");
+
+export type ObservationInput = {
+  ean: string;
+  store_id: number;
+  price: string;
+  user_id: string;
+  latitude?: number;
+  longitude?: number;
+  is_promotion: boolean;
+  promotion_type?: PromotionType | null;
+  regular_price?: string | null;
+  /** Relevé fait hors ligne : moment du relevé en magasin (ISO 8601). */
+  observed_at?: string;
+  /** Identifiant tiré par l'app : un envoi rejoué ne crée pas de doublon. */
+  client_ref?: string;
+};
+
+export type ClientErrorReport = {
+  message: string;
+  stack?: string;
+  route?: string;
+  platform: "web" | "ios" | "android";
+  app_version?: string;
+  user_id: string;
+};
 
 /** Adresse du serveur : celle du .env, ou celle saisie dans l'onglet Moi. */
 let baseUrl = API_URL;
@@ -121,13 +150,23 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (response.status === 413) {
       throw new ApiError("image_too_large", "Photo trop lourde pour être envoyée. Reprends-la un peu plus loin.", 413);
     }
+    // Messages génériques du serveur (en anglais) : remplacés par une explication lisible.
+    const generic = typeof detail !== "string" || !detail || FRAMEWORK_MESSAGES.test(detail);
     const message = Array.isArray(detail)
       ? "Certaines informations sont invalides."
-      : detail || (response.status >= 500 ? "Le serveur a un souci. Réessaie dans un moment." : "Erreur du serveur.");
+      : !generic
+        ? detail
+        : response.status >= 500
+          ? "Le serveur a un souci. Réessaie dans un moment."
+          : response.status === 404 || response.status === 405
+            ? "Cette fonction n'existe pas sur ce serveur : il n'est peut-être pas à jour."
+            : "Le serveur a refusé la demande.";
     throw new ApiError("http_" + response.status, String(message), response.status);
   }
   return body as T;
 }
+
+const FRAMEWORK_MESSAGES = /^(Not Found|Method Not Allowed|Internal Server Error|Bad Request|Unauthorized|Forbidden|Unprocessable Entity)$/i;
 
 const qs = (params: Record<string, string | number | undefined | null>) =>
   "?" +
@@ -167,17 +206,8 @@ export const api = {
 
   store: (id: number, coords: Coords) => request<StoreDetail>(`/stores/${id}${qs(at(coords))}`),
 
-  createObservation: (data: {
-    ean: string;
-    store_id: number;
-    price: string;
-    user_id: string;
-    latitude?: number;
-    longitude?: number;
-    is_promotion: boolean;
-    promotion_type?: PromotionType | null;
-    regular_price?: string | null;
-  }) => request<ObservationResult>("/observations", { method: "POST", body: JSON.stringify(data) }),
+  createObservation: (data: ObservationInput) =>
+    request<ObservationResult>("/observations", { method: "POST", body: JSON.stringify(data) }),
 
   uploadProof: async (observationId: number, userId: string, photoUri: string) => {
     const form = new FormData();
@@ -254,6 +284,9 @@ export const api = {
     request<Receipt>(`/receipts/${id}/publish`, { method: "POST", body: JSON.stringify({ user_id: userId }) }),
 
   contributions: (userId: string) => request<Contributions>(`/users/${userId}/contributions`),
+
+  reportError: (report: ClientErrorReport) =>
+    request<{ stored: boolean }>("/client-errors", { method: "POST", body: JSON.stringify(report) }),
 };
 
 /** URL absolue d'une image (les preuves locales sont servies par l'API sous /uploads). */

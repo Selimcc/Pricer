@@ -1,4 +1,4 @@
-"""Tournée de nuit : import Open Prices de la zone, puis fiches produits complétées (300 par nuit).
+"""Tournée de nuit : import Open Prices de la zone, fiches produits complétées (300 par nuit), ménage.
 
 Deux façons de la lancer :
 - serveur maison : le service « worker » de docker compose tourne en continu et lance
@@ -41,10 +41,16 @@ def task_enrich() -> None:
     run()
 
 
+def task_cleanup() -> None:
+    from app.jobs.cleanup import run
+    run()
+
+
 # (nom, fonction, actif ?, période : "daily" | "weekly")
 TASKS = [
     ("open_prices_import", task_open_prices, lambda: settings.enable_open_prices, "daily"),
     ("enrich_products", task_enrich, lambda: settings.enable_openfoodfacts, "daily"),
+    ("cleanup", task_cleanup, lambda: True, "daily"),
 ]
 
 

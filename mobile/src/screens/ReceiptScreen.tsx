@@ -1,10 +1,11 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import * as Haptics from "expo-haptics";
 import React, { useEffect, useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ApiError, api } from "../api";
+import { AppModal } from "../components/AppModal";
 import { ProductPicker } from "../components/ProductPicker";
 import { ProofCamera } from "../components/ProofCamera";
 import { distance, money } from "../format";
@@ -14,10 +15,12 @@ import type { Receipt, ReceiptLine, Store } from "../types";
 import { Button, EmptyState, ErrorBox, Header, IconButton, Loading, PriceTag, ProductThumb, Row } from "../ui";
 
 export function ReceiptScreen({ id }: { id?: number }) {
-  const { pop, push, replace, userId, coords, locationMode, refreshLocation, showToast } = useApp();
+  const { pop, push, replace, userId, coords, locationMode, refreshLocation, showToast, server } = useApp();
   const insets = useSafeAreaInsets();
+  // Lecture des tickets coupée sur ce serveur (pas de clé OCR) : on le dit au lieu d'échouer.
+  const unavailable = !id && server?.receipts === false;
   const [receipt, setReceipt] = useState<Receipt | null>(null);
-  const [cameraOpen, setCameraOpen] = useState(!id);
+  const [cameraOpen, setCameraOpen] = useState(!id && !unavailable);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState<ReceiptLine | null>(null);
@@ -101,7 +104,14 @@ export function ReceiptScreen({ id }: { id?: number }) {
         onBack={pop}
       />
 
-      {reading ? (
+      {unavailable ? (
+        <EmptyState
+          icon="receipt-outline"
+          title="Bientôt disponible"
+          text="La lecture des tickets de caisse n'est pas encore activée sur le serveur. En attendant, scanne tes produits un par un."
+          action={<Button label="Revenir" variant="secondary" onPress={pop} />}
+        />
+      ) : reading ? (
         <Loading text="Lecture du ticket… quelques secondes." />
       ) : error && !receipt ? (
         <View style={{ padding: space.lg, gap: space.md }}>
@@ -298,7 +308,7 @@ function StorePicker({
   }, [visible, coords]);
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <AppModal visible={visible} onClose={onClose}>
       <View style={[styles.screen, Platform.OS === "android" && { paddingTop: insets.top }]}>
         <View style={styles.pickerHead}>
           <Text style={[type.heading, { flex: 1 }]}>Magasin du ticket</Text>
@@ -323,7 +333,7 @@ function StorePicker({
           </View>
         </ScrollView>
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 

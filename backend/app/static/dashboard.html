@@ -90,6 +90,16 @@ th{color:var(--muted);font-weight:500}
       </table>
     </div>
   </section>
+  <section class="panel" style="margin-top:16px">
+    <h2>Erreurs de l'app</h2>
+    <p class="muted" style="font-size:14px;margin:-4px 0 10px">Plantages remontés automatiquement par l'app (web et téléphone), gardés 30 jours.</p>
+    <div style="overflow:auto">
+      <table>
+        <thead><tr><th>Quand</th><th>Où</th><th>Message</th><th class="hide-sm">Appareil</th></tr></thead>
+        <tbody id="errors"></tbody>
+      </table>
+    </div>
+  </section>
   <p class="foot">Swagger : <a href="/docs">/docs</a>. Données magasins © contributeurs OpenStreetMap, prix Open Prices (ODbL).</p>
 </main>
 
@@ -141,6 +151,14 @@ async function load() {
       <td class="lvl-${x.confidence_level}">${LEVELS[x.confidence_level]} (${x.confidence})${x.flagged ? '<br><span class="lvl-low">prix anormal</span>' : ""}</td>
       <td class="hide-sm">${x.gps_verified ? "GPS sur place" : "–"}${x.has_proof ? "<br>Photo" : ""}</td>
       <td class="hide-sm">${x.confirmations} oui · ${x.rejections} non</td></tr>`).join("");
+
+    const errors = await api("/client-errors?limit=20");
+    document.getElementById("errors").innerHTML = errors.length ? errors.map(e => `<tr>
+      <td>${new Date(e.created_at).toLocaleString("fr-FR")}</td>
+      <td>${esc(e.platform)}<br><span class="muted">${esc(e.route || "–")}</span></td>
+      <td><b>${esc(e.message)}</b>${e.stack ? `<details><summary class="muted">Pile</summary><pre style="white-space:pre-wrap;font-size:12px">${esc(e.stack)}</pre></details>` : ""}</td>
+      <td class="hide-sm muted">${esc(e.app_version || "")}<br>${esc((e.user_agent || "").slice(0, 80))}</td></tr>`).join("")
+      : '<tr><td colspan="4" class="muted">Aucune erreur remontée.</td></tr>';
 
     const stores = await api("/stores?limit=1000");
     if (window.L) {

@@ -16,6 +16,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql import func
 
 from app.db import Base
 
@@ -82,6 +83,7 @@ class PriceObservation(Base):
     __table_args__ = (
         UniqueConstraint("source", "external_id", name="uq_observations_source_external"),
         Index("ix_observations_product_store_date", "product_id", "store_id", "observed_at"),
+        Index("ix_observations_user_created", "user_id", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -100,8 +102,13 @@ class PriceObservation(Base):
     gps_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     flagged: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     source: Mapped[str] = mapped_column(String(20), default="community", server_default="community")
+    # Relevés de l'app : « app:<identifiant tiré par l'app> », pour qu'un envoi rejoué (réseau
+    # coupé au mauvais moment, relevé fait hors ligne) ne crée pas de doublon.
     external_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Moment du relevé en magasin ; un relevé fait hors ligne arrive plus tard (created_at).
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    created_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=utcnow, server_default=func.now(), nullable=True)
 
 
 class ObservationVote(Base):
@@ -264,3 +271,23 @@ class ProductGroupMember(Base):
     group_id: Mapped[int] = mapped_column(ForeignKey("product_groups.id", ondelete="CASCADE"), index=True)
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ClientError(Base):
+    """Erreur survenue dans l'app (navigateur ou téléphone), remontée automatiquement.
+
+    Sert à voir les plantages qu'on ne peut pas reproduire soi-même. Aucune donnée
+    personnelle : l'identifiant anonyme de l'appareil, l'écran, le message et la pile.
+    """
+
+    __tablename__ = "client_errors"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    user_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    platform: Mapped[str] = mapped_column(String(20))
+    app_version: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    route: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    message: Mapped[str] = mapped_column(String(500))
+    stack: Mapped[str | None] = mapped_column(Text, nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(300), nullable=True)

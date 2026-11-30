@@ -1,4 +1,4 @@
-import { Ionicons } from "@expo/vector-icons";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import React, { useCallback, useEffect, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 
@@ -12,7 +12,7 @@ import { Chip, EmptyState, ErrorBox, Header, Loading, Row } from "../ui";
 const RADII = [1, 3, 5, 10];
 
 export function StoresScreen() {
-  const { coords, push, locationMode } = useApp();
+  const { coords, push, locationMode, placeLabel } = useApp();
   const [radiusKm, setRadiusKm] = useState(3);
   const [stores, setStores] = useState<Store[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +36,15 @@ export function StoresScreen() {
     <View style={styles.screen}>
       <Header
         title="Autour de moi"
-        subtitle={locationMode === "gps" ? "Supermarchés et supérettes proches" : "Autour de la position de démo (Paris)"}
+        subtitle={
+          locationMode === "gps"
+            ? "Supermarchés et supérettes proches"
+            : locationMode === "manual" && placeLabel
+              ? `Autour de ${placeLabel}`
+              : locationMode === "demo"
+                ? "Autour de la position de démo (Paris)"
+                : "Position inconnue : choisis ta ville depuis l'accueil"
+        }
       />
       <Row style={styles.radii}>
         {RADII.map((r) => (

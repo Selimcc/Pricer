@@ -77,7 +77,7 @@ class Settings(BaseSettings):
     enable_openfoodfacts: bool = True
     enable_open_prices: bool = True
     enable_osm_import: bool = True
-    http_user_agent: str = "Pricer/0.8 (github.com/Selimcc/Pricer)"
+    http_user_agent: str = "Pricer/0.9 (github.com/Selimcc/Pricer)"
     # Serveurs Overpass (magasins OpenStreetMap), essayés dans l'ordre ; vide = choix automatique.
     overpass_urls: str = Field("", validation_alias=AliasChoices("OVERPASS_URLS", "OVERPASS_URL"))
     open_prices_url: str = "https://prices.openfoodfacts.org/api/v1"
@@ -92,6 +92,10 @@ class Settings(BaseSettings):
     gps_max_distance_km: float = 5.0
     max_contributions_per_hour: int = 40
     max_receipts_per_hour: int = 20
+    max_client_errors_per_hour: int = 20
+    # Relevé fait hors ligne : accepté s'il a moins de 3 jours (les prix ont pu changer depuis)
+    offline_max_age_hours: int = 72
+    client_errors_keep_days: int = 30
 
     # --- Photos ---------------------------------------------------------------
     # auto : Vercel Blob s'il est relié au projet, sinon le disque (serveur maison), sinon pas de photos.

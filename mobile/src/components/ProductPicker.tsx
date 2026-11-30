@@ -1,15 +1,18 @@
-import { Ionicons } from "@expo/vector-icons";
-import { CameraView, useCameraPermissions, type BarcodeScanningResult } from "expo-camera";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { useCameraPermissions } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import React, { useEffect, useRef, useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "../api";
 import { isValidBarcode, money } from "../format";
+import { isWeb } from "../platform";
 import { colors, fonts, radius, space, type } from "../theme";
 import type { Product } from "../types";
 import { Button, IconButton, ProductThumb } from "../ui";
+import { AppModal } from "./AppModal";
+import { BarcodeCamera } from "./BarcodeCamera";
 
 /**
  * Associer une ligne de ticket à un produit : scanner l'article (le plus
@@ -65,7 +68,7 @@ export function ProductPicker({
     }, 250);
   }
 
-  function onScan({ data }: BarcodeScanningResult) {
+  function onScan(data: string) {
     const code = data.replace(/\D/g, "");
     if (locked.current || !isValidBarcode(code)) return;
     locked.current = true;
@@ -74,7 +77,7 @@ export function ProductPicker({
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <AppModal visible={visible} onClose={onClose}>
       <View style={[styles.sheet, Platform.OS === "android" && { paddingTop: insets.top }]}>
         <View style={styles.head}>
           <View style={{ flex: 1 }}>
@@ -87,14 +90,9 @@ export function ProductPicker({
         </View>
 
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-          {scanning && permission?.granted ? (
+          {scanning && (isWeb || permission?.granted) ? (
             <View style={styles.cameraBox}>
-              <CameraView
-                style={StyleSheet.absoluteFill}
-                facing="back"
-                onBarcodeScanned={onScan}
-                barcodeScannerSettings={{ barcodeTypes: ["ean13", "ean8", "upc_a", "upc_e"] }}
-              />
+              <BarcodeCamera style={StyleSheet.absoluteFill} onScan={onScan} />
               <View style={styles.cameraHint}>
                 <Text style={styles.cameraHintText}>Vise le code-barres de l'article</Text>
               </View>
@@ -104,7 +102,7 @@ export function ProductPicker({
               label="Scanner l'article"
               icon="barcode-outline"
               onPress={async () => {
-                if (!permission?.granted) {
+                if (!isWeb && !permission?.granted) {
                   const r = await requestPermission();
                   if (!r.granted) return;
                 }
@@ -156,7 +154,7 @@ export function ProductPicker({
           />
         </ScrollView>
       </View>
-    </Modal>
+    </AppModal>
   );
 }
 

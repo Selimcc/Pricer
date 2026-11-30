@@ -15,7 +15,8 @@ Prices come from the community (dated, geolocated observations with a photo), fr
 - **Trust, not just prices.** Each price carries a confidence score (freshness with a 7-day half-life, Bayesian-averaged votes, photo and on-site GPS proof). Observations more than 5 km from the store are refused, outliers are flagged, contributions are rate limited in the database (works across serverless instances), barcodes are validated by their check digit, and public photos are re-encoded without their EXIF data (no phone GPS position leaks).
 - **Open data first, own data over time.** Nightly import of the full Open Prices export for a region, product sheets from Open Food Facts and its sister databases queried in parallel, and a provider interface so a new price source is one class.
 - **Shopping list optimisation.** Estimated total per store, missing products, multi-store split when it is worth it, and equivalent private-label products substituted across retailers.
-- **Production habits on a side project.** Alembic migrations applied during the Vercel build (production only) or at container start, 78 tests against a real PostGIS database and a real OCR run, ruff, GitHub Actions for the tests, the mobile typecheck and the nightly import, Docker Compose, nightly backups and a named Cloudflare tunnel for the home server.
+- **An installable web app that works in the store.** The same React Native code runs in Safari and Chrome: barcode scanning in WebAssembly, full-resolution photos from the phone's camera, a service worker so the app starts without network, and price reports queued offline then sent with the time they were seen (idempotent retries). Crashes are reported to the API and shown in the admin dashboard.
+- **Production habits on a side project.** Alembic migrations applied during the Vercel build (production only) or at container start, 85 API tests against a real PostGIS database and a real OCR run, an end-to-end suite that drives the production web build in Chrome with a fake camera, ruff, GitHub Actions for the tests, the typecheck, the web build and the nightly import, Docker Compose, nightly backups and a named Cloudflare tunnel for the home server.
 
 ## Features
 
@@ -26,12 +27,14 @@ Prices come from the community (dated, geolocated observations with a photo), fr
 - Receipt capture and review: confirm, scan the item, search or skip each line, then publish
 - Shopping list with a "where to shop" comparison
 - Contributor profile with level and confirmations received
-- Admin dashboard on the server (`/dashboard`) and OpenAPI docs (`/docs`)
+- Prices around your GPS position or around a city you pick (name or postcode)
+- Offline mode: last prices viewed stay available, price reports are sent when the network comes back
+- Admin dashboard on the server (`/dashboard`, including the app's error reports) and OpenAPI docs (`/docs`)
 
 ## Architecture
 
 ```text
-Phone (Expo / React Native)
+Phone: Expo / React Native app, or the same app in a browser (react-native-web + service worker)
         │ HTTPS + access key (X-Pricer-Key)
         ▼
 FastAPI ──► PostgreSQL + PostGIS        online: Neon (pooled)      home: Docker container
@@ -47,7 +50,7 @@ nightly: Open Prices import + product enrichment   online: GitHub Actions   home
 
 The phone never talks to the database directly. Online, the API runs as a single Vercel function in Frankfurt, next to the Neon database; schema migrations run during the production build. At home, PostgreSQL is only exposed on the host (127.0.0.1) and a Cloudflare tunnel gives the phone a fixed address.
 
-**Stack:** Python 3.12, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16 + PostGIS, Vercel, Neon, Vercel Blob, Tesseract / OCR.space, Docker Compose, Expo / React Native, TypeScript, react-native-svg, GitHub Actions.
+**Stack:** Python 3.12, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16 + PostGIS, Vercel, Neon, Vercel Blob, Tesseract / OCR.space, Docker Compose, Expo / React Native, react-native-web, TypeScript, Workbox, ZXing (WebAssembly), react-native-svg, Playwright, GitHub Actions.
 
 ## Run it locally
 
@@ -80,7 +83,7 @@ Either way, put the address and the access key (`APP_API_KEY`) in `mobile/.env`,
 
 **Web version (iPhone without the App Store)**
 
-The same app also runs in a browser (react-native-web). Deployed as a second Vercel project with `mobile` as root directory, it opens in Safari and installs from **Share → Add to Home Screen**, full screen with its own icon. Barcodes are read by ZXing compiled to WebAssembly (Safari has no `BarcodeDetector`), served by the site itself. Locally: `cd mobile && npm run web`. Details in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#7-web-app-optional).
+The same app also runs in a browser (react-native-web), live at https://pricer.selim.ovh. On an iPhone it installs from Safari (**⋯ → Share → Add to Home Screen**) and opens full screen with its own icon; the app explains the steps on first launch, then asks for the access key. Barcodes are read by the browser's `BarcodeDetector` or, in Safari, by ZXing compiled to WebAssembly and served by the site itself; photos come from the phone's camera app at full resolution and are resized in the browser. A Workbox service worker keeps the app and the last prices on the phone, so it opens in a store without network. Locally: `cd mobile && npm run web`. Details in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#7-web-app-optional).
 
 ## Tests
 
@@ -91,6 +94,15 @@ TEST_DATABASE_URL=postgresql+psycopg://grocery:grocery_dev_password@localhost:54
 ```
 
 The test database needs PostGIS and is emptied on every run. The receipt tests need `tesseract-ocr` and `tesseract-ocr-fra`. Network services (Vercel Blob, OCR.space, Open Prices) are replaced by fakes.
+
+The web app has an end-to-end suite that runs the production build in Chrome, with a fake camera filming a barcode and a mocked API: onboarding, scanning, photo resizing, back button, offline reports, offline start, error reports, updates, location refused, desktop and iPhone layouts.
+
+```bash
+cd mobile
+npm run build:web
+pip install -r e2e/requirements.txt && python -m playwright install chromium
+python e2e/webapp_test.py
+```
 
 ## Main endpoints
 
@@ -105,6 +117,7 @@ The test database needs PostGIS and is emptied on every run. The receipt tests n
 | `GET/POST/PATCH/DELETE /users/{id}/list` · `GET /users/{id}/list/comparison` | shopping list and store comparison |
 | `GET /users/{id}/contributions` | contributor profile |
 | `POST /receipts` · `GET /receipts/{id}` · `PATCH /receipts/{id}/lines/{line}` · `POST /receipts/{id}/publish` | receipt upload, review and publishing |
+| `POST /client-errors` · `GET /client-errors` | app error reports (also shown in `/dashboard`) |
 
 Configuration lives in `backend/app/core/config.py`; the main environment variables are listed in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#configuration-reference).
 

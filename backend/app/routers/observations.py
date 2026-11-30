@@ -74,12 +74,41 @@ def recent_observations(
     return result
 
 
+def observed_time(value: datetime | None) -> datetime:
+    """Heure du relevé : maintenant, ou celle envoyée par l'app pour un relevé fait hors ligne."""
+    now = datetime.now(timezone.utc)
+    if value is None:
+        return now
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    if value > now + timedelta(minutes=5):
+        raise api_error(400, "invalid_date", "L'heure du relevé est dans le futur : vérifie l'heure du téléphone.")
+    if value < now - timedelta(hours=settings.offline_max_age_hours):
+        raise api_error(
+            400, "too_old",
+            f"Relevé fait il y a plus de {settings.offline_max_age_hours // 24} jours : il n'est pas publié, "
+            "le prix a pu changer depuis.",
+        )
+    return min(value, now)
+
+
 @router.post("")
 def create_observation(payload: ObservationCreate, db: Session = Depends(get_db)):
     product = require_product(db, payload.ean)
     store = db.get(Store, payload.store_id)
     if not store:
         raise api_error(404, "store_not_found", "Magasin introuvable.")
+
+    # Envoi rejoué (réponse perdue, relevé hors ligne renvoyé) : on renvoie le relevé déjà reçu.
+    external_id = f"app:{payload.client_ref}" if payload.client_ref else None
+    if external_id:
+        known = db.scalar(select(PriceObservation).where(
+            PriceObservation.source == "community", PriceObservation.external_id == external_id))
+        if known:
+            return {"id": known.id, "status": "duplicate", "gps_verified": known.gps_verified,
+                    "gps_distance_m": known.gps_distance_m, "flagged": known.flagged,
+                    "message": "Ce relevé était déjà enregistré."}
+    observed_at = observed_time(payload.observed_at)
 
     if not ratelimit.observations_allowed(db, payload.user_id, settings.max_contributions_per_hour):
         raise api_error(429, "rate_limited", "Beaucoup de relevés en peu de temps. Réessaie un peu plus tard.")
@@ -114,7 +143,7 @@ def create_observation(payload: ObservationCreate, db: Session = Depends(get_db)
         regular_price=payload.regular_price if payload.is_promotion else None,
         latitude=payload.latitude, longitude=payload.longitude,
         gps_distance_m=distance_m, gps_verified=gps_verified, flagged=flagged,
-        observed_at=datetime.now(timezone.utc),
+        observed_at=observed_at,
     )
 
     # Même personne, même produit, même magasin, il y a peu : on corrige au lieu de dupliquer.
@@ -133,7 +162,8 @@ def create_observation(payload: ObservationCreate, db: Session = Depends(get_db)
         obs, status = recent, "updated"
     else:
         obs = PriceObservation(product_id=product.id, store_id=store.id, user_id=payload.user_id,
-                               source="community", proof_image_url=payload.proof_image_url, **values)
+                               source="community", proof_image_url=payload.proof_image_url,
+                               external_id=external_id, **values)
         db.add(obs)
         status = "created"
     db.commit()

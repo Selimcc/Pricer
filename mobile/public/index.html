@@ -14,7 +14,23 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Pricer" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" content="#ECEFF4" />
+    <meta name="description" content="Scanne un produit et vois dans quel magasin près de chez toi il est le moins cher. Prix relevés par la communauté." />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <!-- Aperçu du lien (WhatsApp, iMessage, réseaux) ; %SITE_URL% est remplie au build -->
+    <link rel="canonical" href="%SITE_URL%/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Pricer" />
+    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:url" content="%SITE_URL%/" />
+    <meta property="og:title" content="Pricer · le vrai prix de tes courses, autour de toi" />
+    <meta property="og:description" content="Scanne un produit et vois dans quel magasin près de chez toi il est le moins cher. Prix relevés par la communauté." />
+    <meta property="og:image" content="%SITE_URL%/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Pricer, le vrai prix de tes courses" />
+    <meta name="twitter:card" content="summary_large_image" />
 
     <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
     <style id="expo-reset">
@@ -33,6 +49,11 @@
         display: flex;
         height: 100%;
         flex: 1;
+      }
+      /* Champs de saisie : le curseur montre où l'on tape, sans le cadre noir du navigateur. */
+      input:focus,
+      textarea:focus {
+        outline: none;
       }
     </style>
   </head>
