@@ -218,6 +218,6 @@ All settings are environment variables (Vercel: Settings → Environment Variabl
 | `MIGRATE_ON_BUILD` | production only | Force (`true`) or skip (`false`) the migration during Vercel builds. |
 | `SEED_DEMO` | `false` | Fictional demo stores and prices in central Paris. |
 | `IMPORT_BBOX` | Île-de-France | Area of the nightly Open Prices import (`lat_min,lon_min,lat_max,lon_max`). |
-| `OVERPASS_URLS` | auto | OpenStreetMap store servers, tried in order (comma-separated). Auto: the private.coffee and dresel.systems mirrors (both in the EU) on Vercel (overpass-api.de blocks part of AWS), overpass-api.de first at home. |
+| `OVERPASS_URLS` | auto | OpenStreetMap store servers, tried in order (comma-separated). Auto: the dresel.systems and private.coffee mirrors (both in the EU) on Vercel, a server that just failed being tried last for 10 minutes (overpass-api.de blocks part of AWS), overpass-api.de first at home. |
 | `PRICE_MAX_AGE_DAYS` | `120` | Oldest price shown as current. |
 | `MAX_CONTRIBUTIONS_PER_HOUR` / `MAX_RECEIPTS_PER_HOUR` | `40` / `20` | Per-device limits, counted in the database. |

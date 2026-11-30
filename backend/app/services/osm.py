@@ -23,6 +23,8 @@ MIN_IMPORT_RADIUS_KM = 3.0
 MAX_IMPORT_RADIUS_KM = 10.0
 _FAILURE_BACKOFF_S = 300
 _last_failure: dict[tuple[float, float], float] = {}
+_SERVER_PENALTY_S = 600
+_server_failed_at: dict[str, float] = {}
 
 
 def _overpass_query(latitude: float, longitude: float, radius_km: float) -> str:
@@ -92,21 +94,35 @@ def get_or_create_osm_store(db: Session, data: dict) -> Store:
     return db.scalar(select(Store).where(Store.osm_type == data["osm_type"], Store.osm_id == data["osm_id"]))
 
 
+def _servers() -> list[str]:
+    """Ordre configuré, mais un serveur qui vient d'échouer passe en dernier pendant 10 minutes."""
+    now = time.monotonic()
+    return sorted(settings.overpass_endpoints,
+                  key=lambda url: now - _server_failed_at.get(url, -1e9) < _SERVER_PENALTY_S)
+
+
 def fetch_overpass(latitude: float, longitude: float, radius_km: float) -> list[dict] | None:
-    """Premier serveur Overpass qui répond (les serveurs publics sont souvent saturés ou bloquent)."""
+    """Premier serveur Overpass qui répond (les serveurs publics sont souvent saturés ou bloquent).
+
+    Délais courts : l'app abandonne une requête au bout de 30 s, import compris.
+    """
     query = _overpass_query(latitude, longitude, radius_km)
-    for url in settings.overpass_endpoints:
+    for url in _servers():
         try:
             response = httpx.post(
                 url,
                 data={"data": query},
                 headers={"User-Agent": settings.http_user_agent},
-                timeout=httpx.Timeout(25.0, connect=5.0),  # un serveur qui bloque ne répond pas du tout
+                timeout=httpx.Timeout(12.0, connect=4.0),  # un serveur qui bloque ne répond pas du tout
             )
             response.raise_for_status()
-            return parse_overpass(response.json())
+            stores = parse_overpass(response.json())
         except Exception as exc:  # réseau, quota Overpass, JSON invalide…
+            _server_failed_at[url] = time.monotonic()
             print(f"[osm] {urlsplit(url).hostname} : import impossible ({exc!r})")
+            continue
+        _server_failed_at.pop(url, None)
+        return stores
     return None
 
 

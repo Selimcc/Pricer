@@ -145,8 +145,8 @@ class Settings(BaseSettings):
             return [url.strip() for url in self.overpass_urls.split(",") if url.strip()]
         # overpass-api.de bloque une partie d'AWS (donc Vercel) et n'accepte pas les applis hébergées
         # sur ce genre de plateforme : en ligne, on passe directement par les miroirs publics.
-        mirrors = ["https://overpass.private.coffee/api/interpreter",
-                   "https://ovp.dresel.systems/api/interpreter"]
+        mirrors = ["https://ovp.dresel.systems/api/interpreter",
+                   "https://overpass.private.coffee/api/interpreter"]
         return mirrors if self.vercel else ["https://overpass-api.de/api/interpreter", *mirrors]
 
     @property
