@@ -56,7 +56,7 @@ Open `https://<your-project>.vercel.app/health`:
 
 ```json
 {"status": "ok", "hosting": "vercel", "photos": "vercel_blob", "receipts": "ocrspace",
- "database": "ok", "postgis": "3.x", "schema": "ok", "version": "0.9.0"}
+ "database": "ok", "postgis": "3.x", "schema": "ok", "version": "0.10.0"}
 ```
 
 `/docs` (API reference) and `/dashboard` stay open; the dashboard asks for the access key once.
@@ -106,9 +106,10 @@ Do not put `EXPO_PUBLIC_API_KEY` in this project: everything in a web build is p
 - *Offline*: the app starts without network and shows the last prices viewed. A price reported without network is kept on the phone (up to 20, with its photo when storage allows) and sent automatically when the network comes back, with the time it was seen in the store (accepted up to 72 h later) and an identifier so a retry never creates a duplicate.
 - *Location*: when it is refused, the app asks for a city or postcode (IGN Géoplateforme geocoder, called from the phone); the GPS position is shown as a city name.
 - *Back button*: the browser's back button (or Android's back gesture) closes the open sheet or screen instead of leaving the app.
+- *Anti-gaspi*: short-dated products reported with the "Date courte" promotion appear on the home screen, on a dedicated page and on store pages, with the discount, the photo of the sticker, the on-site check, confirmations and the reporter's reliability. They stay 48 h after the last "toujours là" and disappear as soon as someone (or their author) says "plus là". They never count as the store's regular price.
 - *Errors*: crashes and unexpected errors are sent to `POST /client-errors` (20 an hour per device, kept 30 days) and listed in `/dashboard` under *Erreurs de l'app*.
 
-Tests: `python e2e/webapp_test.py` runs the production build in Chrome with a fake camera, a mocked API and a mocked geocoder (about 65 checks, also run by CI). Each project only redeploys when its own folder changes (`ignoreCommand` in both `vercel.json` files).
+Tests: `python e2e/webapp_test.py` runs the production build in Chrome with a fake camera, a mocked API and a mocked geocoder (about 90 checks, also run by CI). Each project only redeploys when its own folder changes (`ignoreCommand` in both `vercel.json` files).
 
 ### Moving an existing home-server database (optional)
 
@@ -251,5 +252,6 @@ All settings are environment variables (Vercel: Settings → Environment Variabl
 | `PRICE_MAX_AGE_DAYS` | `120` | Oldest price shown as current. |
 | `MAX_CONTRIBUTIONS_PER_HOUR` / `MAX_RECEIPTS_PER_HOUR` | `40` / `20` | Per-device limits, counted in the database. |
 | `OFFLINE_MAX_AGE_HOURS` | `72` | Oldest price accepted from an offline report (`observed_at`). |
+| `DEALS_MAX_AGE_HOURS` | `48` | How long an anti-waste deal stays visible after its report or its last confirmation. |
 | `MAX_CLIENT_ERRORS_PER_HOUR` / `CLIENT_ERRORS_KEEP_DAYS` | `20` / `30` | App error reports: per-device limit, retention (nightly cleanup). |
 | `SITE_URL` (web project) | production domain | Address written into the web app's link-preview tags. |
