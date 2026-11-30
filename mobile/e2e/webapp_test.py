@@ -4,6 +4,7 @@ L'API en ligne et le géocodeur de l'IGN sont simulés ; la caméra est une faus
 filme un code-barres. Couvre : premier lancement et clé d'accès, scan (ZXing en WebAssembly),
 photo du téléphone (réduite, redressée, sans métadonnées), bouton retour, relevé hors ligne puis
 envoyé au retour du réseau, démarrage sans réseau, rapport d'erreur, onglets, mise à jour,
+anti-gaspi (liste, photo de l'étiquette, votes, signalement, fiche magasin, fiabilité),
 localisation refusée et choix de la ville, grand écran, iPhone (Safari 26).
 
     cd mobile && npm run build:web
@@ -26,7 +27,7 @@ import sys
 import tempfile
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -42,6 +43,7 @@ parser.add_argument("--shots", type=Path, default=HERE_DIR / "shots", help="doss
 ARGS = parser.parse_args()
 DIST, SHOTS = ARGS.dist.resolve(), ARGS.shots.resolve()
 SHOTS.mkdir(parents=True, exist_ok=True)
+APP_VERSION = json.loads((HERE_DIR.parent / "app.json").read_text())["expo"]["version"]
 PORT = 8766
 SITE = f"http://127.0.0.1:{PORT}"
 API = "https://pricer-nine.vercel.app"
@@ -70,6 +72,30 @@ STORES = [
     {"id": 4, "chain": "Lidl", "name": "Lidl", "city": "Maisons-Laffitte",
      "latitude": 48.951, "longitude": 2.152, "distance_km": 0.7},
 ]
+def deal(id, ean, product, chain, store_id, price, regular, minutes_ago, confirmations, contributor, **kw):
+    seen = (datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)).isoformat()
+    expires = (datetime.now(timezone.utc) + timedelta(hours=48) - timedelta(minutes=minutes_ago)).isoformat()
+    return {"id": id, "ean": ean, "product": product, "brand": None, "quantity": None, "image_url": None,
+            "store_id": store_id, "chain": chain, "store_name": chain, "store_city": "Maisons-Laffitte",
+            "store_latitude": 48.947, "store_longitude": 2.146, "distance_km": 0.3, "price": price,
+            "regular_price": regular, "discount_percent": round((1 - price / regular) * 100) if regular else None,
+            "observed_at": seen, "last_confirmed_at": seen, "expires_at": expires, "confirmations": confirmations,
+            "my_vote": None, "is_mine": False, "has_proof": False, "proof_image_url": None, "gps_verified": False,
+            "source": "community", "source_label": "Communauté", "contributor": contributor, **kw}
+
+
+TRUSTED = {"level": "trusted", "label": "Contributeur fiable", "confirmed": 7, "disputed": 0, "observations": 9}
+NEWCOMER = {"level": "new", "label": "Nouveau contributeur", "confirmed": 0, "disputed": 0, "observations": 1}
+
+
+def sample_deals():
+    return [
+        deal(501, EAN, "Nutella", "Carrefour City", 3, 1.75, 3.49, 25, 2, TRUSTED, has_proof=True, gps_verified=True,
+             proof_image_url="https://images.example.org/etiquette.png"),
+        deal(502, "3228857000166", "Pain de mie complet", "Lidl", 4, 0.89, None, 180, 0, NEWCOMER),
+    ]
+
+
 RECENT = [{"id": 9, "ean": EAN, "product": "Nutella", "brand": "Ferrero", "image_url": None, "store": "Carrefour City",
            "chain": "Carrefour City", "city": "Maisons-Laffitte", "price": 3.49, "promotion": None,
            "observed_at": "2026-11-20T12:00:00+00:00", "source": "community", "distance_km": 0.3,
@@ -121,12 +147,14 @@ def parse_multipart(body: bytes, content_type: str) -> dict:
 
 
 class Api:
-    def __init__(self):
+    def __init__(self, deals: bool = False):
         self.calls: list[str] = []
         self.offline = False
         self.observations: list[dict] = []
         self.errors: list[dict] = []
         self.uploads: list[dict] = []
+        self.votes: list[tuple[int, int]] = []
+        self.deals = sample_deals() if deals else []
         self.product = dict(PRODUCT)
 
     async def handle(self, route):
@@ -152,10 +180,10 @@ class Api:
     def answer(self, request, path):
         method = request.method
         if path.startswith("/health"):
-            return 200, {"status": "ok", "version": "0.9.0", "hosting": "vercel", "photos": "vercel_blob",
+            return 200, {"status": "ok", "version": APP_VERSION, "hosting": "vercel", "photos": "vercel_blob",
                          "receipts": "off", "database": "ok", "schema": "ok"}
         if path.startswith("/ping"):
-            return 200, {"pong": True, "version": "0.9.0"}
+            return 200, {"pong": True, "version": APP_VERSION}
         if path.startswith("/observations/recent"):
             return 200, RECENT if "latitude=" in path else []
         if path.startswith(f"/products/{EAN}/comparison"):
@@ -176,11 +204,39 @@ class Api:
             return 200, self.product
         if path.startswith("/stores/nearby"):
             return 200, STORES
+        store_page = re.match(r"^/stores/(\d+)", path)
+        if store_page:
+            store = next((s for s in STORES if s["id"] == int(store_page.group(1))), None)
+            if not store:
+                return 404, {"detail": {"code": "store_not_found", "message": "Magasin introuvable."}}
+            return 200, {"store": {**store, "address": "12 rue de Paris", "postcode": "78600", "price_count": 0,
+                                   "last_price_at": None, "source": "osm", "shop_type": "supermarket"}, "prices": []}
+        if path.startswith("/deals/nearby"):
+            found = self.deals
+            ean = re.search(r"[?&]ean=(\d+)", path)
+            store_id = re.search(r"[?&]store_id=(\d+)", path)
+            if ean:
+                found = [d for d in found if d["ean"] == ean.group(1)]
+            if store_id:
+                found = [d for d in found if d["store_id"] == int(store_id.group(1))]
+            return 200, found
+        voted = re.match(r"^/observations/(\d+)/vote$", path)
+        if voted and method == "POST":
+            value = json.loads(request.post_data or "{}").get("vote")
+            observation_id = int(voted.group(1))
+            self.votes.append((observation_id, value))
+            if value == -1:
+                self.deals = [d for d in self.deals if d["id"] != observation_id]
+            return 200, {"confirmations": 1, "rejections": 0, "my_vote": value, "disputed": False,
+                         "confidence": 60, "confidence_level": "medium"}
         if path == "/observations" and method == "POST":
             body = json.loads(request.post_data or "{}")
             self.observations.append({**body, "_received_at": datetime.now(timezone.utc).isoformat()})
+            clearance = body.get("promotion_type") == "clearance"
             return 200, {"id": 100 + len(self.observations), "status": "created", "gps_verified": True,
-                         "gps_distance_m": 12, "flagged": False, "message": "Merci ! Ton prix est en ligne."}
+                         "gps_distance_m": 12, "flagged": False,
+                         "message": ("Merci ! Ton bon plan anti-gaspi est visible autour de toi pendant 48 h." if clearance
+                                     else "Merci ! Ton prix est en ligne.")}
         if path == "/client-errors" and method == "POST":
             self.errors.append(json.loads(request.post_data or "{}"))
             return 202, {"stored": True}
@@ -190,6 +246,8 @@ class Api:
             return 200, {"user_id": "u", "price_count": len(self.observations), "confirmations_received": 0, "votes_cast": 0,
                          "store_count": 1 if self.observations else 0, "proof_count": 0, "products_added": 0,
                          "photos_added": len(self.uploads), "score": 12, "recent": [],
+                         "reliability": {"level": "regular", "label": "2 relevés confirmés", "confirmed": 2, "disputed": 0,
+                                         "observations": 5},
                          "level": {"name": "Curieux", "next_name": "Éclaireur", "next_at": 50, "progress": 0.24}}
         return 404, {"detail": "Not Found"}
 
@@ -254,6 +312,15 @@ async def shot(page, name):
 async def visible(page, text, timeout=8000):
     try:
         await page.get_by_text(text).first.wait_for(state="visible", timeout=timeout)
+        return True
+    except Exception:
+        return False
+
+
+async def labelled(page, label, state="visible", timeout=8000):
+    """Élément trouvé par son libellé d'accessibilité (boutons icônes)."""
+    try:
+        await page.get_by_label(label).first.wait_for(state=state, timeout=timeout)
         return True
     except Exception:
         return False
@@ -417,12 +484,12 @@ async def journey(browser, photo: Path):
     check("erreur : signalée", await until(lambda: any("e2e-boom" in e.get("message", "") for e in api.errors), 10))
     if api.errors:
         report = next((e for e in api.errors if "e2e-boom" in e.get("message", "")), api.errors[-1])
-        check("erreur : contexte joint", report.get("platform") == "web" and report.get("app_version") == "0.9.0"
+        check("erreur : contexte joint", report.get("platform") == "web" and report.get("app_version") == APP_VERSION
               and report.get("route") == "tab:home" and str(report.get("user_id", "")).startswith("u-"), json.dumps(report)[:300])
 
     # 10. Onglets
     await page.get_by_role("tab", name="Moi").click()
-    check("onglet Moi : versions de l'app et du serveur", await visible(page, "Pricer 0.9.0 · serveur 0.9.0"))
+    check("onglet Moi : versions de l'app et du serveur", await visible(page, f"Pricer {APP_VERSION} · serveur {APP_VERSION}"))
     check("onglet Moi : lieu des prix", await visible(page, "Ta position (Maisons-Laffitte)"))
     await shot(page, "14-moi")
     await page.get_by_role("tab", name="Magasins").click()
@@ -450,6 +517,84 @@ async def journey(browser, photo: Path):
         sw.write_text(original)
 
     check("parcours : aucune erreur dans la console", not errors, " | ".join(errors[:5]))
+    await context.close()
+
+
+async def anti_gaspi(browser):
+    """Bons plans anti-gaspi : accueil, liste, photo de l'étiquette, votes, signalement, fiche magasin, profil."""
+    print("\nAnti-gaspi")
+    api, errors = Api(deals=True), []
+    context = await new_context(browser, api)
+    await context.add_init_script(f"localStorage.setItem('pricer.apiKey', {json.dumps(KEY)})")
+    page = await context.new_page()
+    watch(page, errors)
+    await page.goto(SITE + "/")
+
+    check("accueil : rubrique anti-gaspi", await visible(page, "Anti-gaspi autour de toi", 20000))
+    check("accueil : remise affichée", await visible(page, "−50 %"))
+    await page.wait_for_timeout(600)
+    await shot(page, "50-accueil-anti-gaspi")
+
+    await page.get_by_text("Tout voir").click()
+    check("liste : page anti-gaspi", await visible(page, "Produits à date courte autour de toi"))
+    check("liste : fiabilité de la personne qui a posté", await visible(page, "Contributeur fiable"))
+    check("liste : preuves affichées", await visible(page, "Photo de l'étiquette") and await visible(page, "Confirmé par 2 personnes"))
+    check("liste : produit sans remise connue", await visible(page, "Date courte") and await visible(page, "Nouveau contributeur"))
+    await page.wait_for_timeout(500)
+    await shot(page, "51-anti-gaspi")
+
+    await page.get_by_label("Voir la photo de l'étiquette").click()
+    check("photo : affichée en grand", await labelled(page, "Fermer la photo"))
+    await page.wait_for_timeout(500)
+    await shot(page, "52-photo-etiquette")
+    await page.go_back()
+    check("photo : fermée par le bouton retour", await labelled(page, "Fermer la photo", state="hidden"))
+
+    await page.get_by_role("button", name="Toujours là").first.click()
+    check("vote : « toujours là » envoyé", await until(lambda: (501, 1) in api.votes, 8))
+    check("vote : merci affiché", await visible(page, "C'est confirmé pour les suivants"))
+    check("vote : bouton à jour", await visible(page, "Merci, tu l'as confirmé."))
+    await page.get_by_role("button", name="Plus là").nth(1).click()
+    check("vote : « plus là » envoyé", await until(lambda: (502, -1) in api.votes, 8))
+    check("vote : bon plan retiré de la liste", await gone(page, "Pain de mie complet"))
+
+    # Signaler un produit à date courte : scan -> fiche -> feuille déjà en mode « date courte »
+    await page.get_by_text("Signaler une date courte").click()
+    check("signaler : scanner en mode date courte", await visible(page, "Scanne le produit à date courte"))
+    check("signaler : code lu, feuille ouverte", await visible(page, "Bon plan anti-gaspi", 25000))
+    check("signaler : magasins proposés", await visible(page, "Lidl"))
+    await page.get_by_label("Prix affiché en euros").fill("1,75")
+    await page.get_by_label("Prix sans la promo").fill("1,20")
+    check("signaler : prix barré trop bas refusé", await visible(page, "doit être plus élevé que le prix affiché"))
+    await page.get_by_label("Prix sans la promo").fill("3,49")
+    check("signaler : remise calculée", await visible(page, "Soit −50 % sur le prix normal."))
+    await page.wait_for_timeout(400)
+    await shot(page, "53-signaler")
+    await page.get_by_text("Publier le bon plan").click()
+    check("signaler : envoyé", await until(lambda: bool(api.observations), 10))
+    if api.observations:
+        sent = api.observations[-1]
+        check("signaler : date courte, prix et prix barré", sent.get("is_promotion") is True
+              and sent.get("promotion_type") == "clearance" and sent.get("price") == "1.75"
+              and sent.get("regular_price") == "3.49", json.dumps(sent)[:300])
+    check("signaler : merci affiché", await visible(page, "Ton bon plan anti-gaspi est visible"))
+    check("fiche produit : bon plan en cours rappelé", await visible(page, "En date courte autour de toi"))
+    await page.wait_for_timeout(500)
+    await shot(page, "54-fiche-bon-plan")
+
+    # Fiche magasin et profil
+    await page.go_back()
+    await page.go_back()
+    await page.get_by_role("tab", name="Magasins").click()
+    await page.get_by_text("Carrefour City").first.click()
+    check("magasin : bons plans du magasin", await visible(page, "Anti-gaspi ici", 10000))
+    await page.wait_for_timeout(500)
+    await shot(page, "55-magasin")
+    await page.go_back()
+    await page.get_by_role("tab", name="Moi").click()
+    check("profil : fiabilité affichée", await visible(page, "2 relevés confirmés", 10000))
+    await shot(page, "56-profil")
+    check("anti-gaspi : aucune erreur dans la console", not errors, " | ".join(errors[:5]))
     await context.close()
 
 
@@ -544,7 +689,7 @@ async def main():
                 **({"executable_path": chrome} if chrome else {"channel": "chromium"}),
                 args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
                       f"--use-file-for-fake-video-capture={video}"])
-            for scenario in (journey, location_denied, desktop, iphone):
+            for scenario in (journey, anti_gaspi, location_denied, desktop, iphone):
                 try:
                     await (scenario(browser, photo) if scenario is journey else scenario(browser))
                 except Exception as e:  # un scénario planté ne doit pas cacher les autres

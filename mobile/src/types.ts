@@ -141,9 +141,51 @@ export type BasketComparison = {
   max_savings?: number;
 };
 
+/** Fiabilité de la personne qui a posté : ce que les autres ont confirmé de ses relevés. */
+export type ContributorBadge = {
+  level: "trusted" | "regular" | "new" | "doubtful";
+  label: string;
+  confirmed: number;
+  disputed: number;
+  observations: number;
+};
+
+/** Produit à date courte vendu moins cher, relevé par la communauté (anti-gaspi). */
+export type Deal = {
+  id: number;
+  ean: string;
+  product: string;
+  brand?: string | null;
+  quantity?: string | null;
+  image_url?: string | null;
+  store_id: number;
+  chain: string;
+  store_name: string;
+  store_city?: string | null;
+  store_latitude: number;
+  store_longitude: number;
+  distance_km: number | null;
+  price: number;
+  regular_price: number | null;
+  discount_percent: number | null;
+  observed_at: string;
+  last_confirmed_at: string;
+  expires_at: string;
+  confirmations: number;
+  my_vote: 1 | -1 | null;
+  is_mine: boolean;
+  has_proof: boolean;
+  proof_image_url: string | null;
+  gps_verified: boolean;
+  source: string;
+  source_label: string;
+  contributor: ContributorBadge | null;
+};
+
 export type Contributions = {
   user_id: string;
   price_count: number;
+  reliability: ContributorBadge;
   confirmations_received: number;
   votes_cast: number;
   store_count: number;

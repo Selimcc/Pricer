@@ -4,17 +4,19 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ApiError, api } from "../api";
+import { DealRow } from "../components/DealCard";
 import { InstallHint } from "../components/InstallHint";
 import { PlacePicker } from "../components/PlacePicker";
 import { APP_NAME } from "../config";
 import { distance, isValidBarcode, relativeDate } from "../format";
 import { useApp } from "../state";
 import { colors, fonts, radius, space, type } from "../theme";
-import type { RecentObservation } from "../types";
+import type { Deal, RecentObservation } from "../types";
 import { Button, PriceTag, ProductThumb, PromoSticker, Row, SectionTitle } from "../ui";
 
 export function HomeScreen() {
-  const { push, setTab, recent, coords, locationMode, placeLabel, around, server, online, pendingCount, flushOutbox } = useApp();
+  const { push, setTab, recent, coords, userId, locationMode, placeLabel, around, server, online, pendingCount, flushOutbox } =
+    useApp();
   const insets = useSafeAreaInsets();
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState<string | null>(null);
@@ -24,6 +26,21 @@ export function HomeScreen() {
   const [feedIsLocal, setFeedIsLocal] = useState(false);
   const [serverProblem, setServerProblem] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [deals, setDeals] = useState<Deal[] | null>(null);
+  // Anti-gaspi : seulement avec une vraie position (GPS, ville choisie ou démo).
+  const dealsHere = locationMode !== "pending" && locationMode !== "denied";
+
+  useEffect(() => {
+    if (!dealsHere || !userId) return;
+    let cancelled = false;
+    api
+      .deals(coords, { radiusKm: 5, userId, limit: 3 })
+      .then((rows) => !cancelled && setDeals(rows))
+      .catch(() => !cancelled && setDeals(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [coords.latitude, coords.longitude, dealsHere, userId, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Prix autour de toi d'abord ; s'il n'y en a aucun (ou sans position), les derniers prix
   // relevés partout. C'est aussi le premier appel au serveur : s'il échoue, on le dit tout de suite.
@@ -225,6 +242,39 @@ export function HomeScreen() {
         <InstallHint />
       </View>
 
+      {dealsHere && deals && deals.length > 0 && (
+        <View style={styles.pad}>
+          <SectionTitle
+            right={
+              <Pressable onPress={() => push({ name: "deals" })} hitSlop={8} accessibilityRole="button">
+                <Text style={styles.more}>Tout voir</Text>
+              </Pressable>
+            }
+          >
+            {`Anti-gaspi ${around}`}
+          </SectionTitle>
+          <View style={styles.feed}>
+            {deals.map((d) => (
+              <DealRow key={d.id} deal={d} onPress={() => push({ name: "deals" })} />
+            ))}
+          </View>
+        </View>
+      )}
+      {dealsHere && deals && deals.length === 0 && (
+        <View style={styles.pad}>
+          <Pressable onPress={() => push({ name: "deals" })} style={styles.antiGaspi} accessibilityRole="button">
+            <View style={styles.leaf}>
+              <Ionicons name="leaf-outline" size={22} color={colors.good} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={type.bodyStrong}>Anti-gaspi</Text>
+              <Text style={type.small}>Un produit à date courte en promo ? Partage-le : les autres le verront pendant 48 h.</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.muted} />
+          </Pressable>
+        </View>
+      )}
+
       {recent.length > 0 && (
         <>
           <View style={styles.pad}>
@@ -371,6 +421,24 @@ const styles = StyleSheet.create({
     backgroundColor: colors.navySoft,
   },
   recent: { paddingHorizontal: space.lg, gap: space.md },
+  more: { fontFamily: fonts.semibold, fontSize: 15, color: colors.ink },
+  antiGaspi: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    marginTop: space.xl,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: space.lg,
+  },
+  leaf: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.goodSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   feed: { backgroundColor: colors.surface, borderRadius: radius.lg, overflow: "hidden" },
   feedRow: {
     flexDirection: "row",

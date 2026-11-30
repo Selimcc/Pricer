@@ -9,7 +9,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from statistics import median
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -21,9 +21,18 @@ SOURCE_LABELS = {"community": "Communauté", "receipt": "Ticket de caisse", "ope
                  "online": "Prix en ligne", "demo": "Démo"}
 
 
+CLEARANCE = "clearance"
+
+
 def visible():
     """Filtre des relevés montrables : les prix d'origine « online » ne sont jamais affichés."""
     return PriceObservation.source != "online"
+
+
+def shelf_price():
+    """Prix en rayon : sans les produits à date courte. Vendus moins cher pour quelques heures et
+    en quantité limitée, ils ont leur rubrique (l'anti-gaspi) et fausseraient le prix habituel."""
+    return or_(PriceObservation.promotion_type.is_(None), PriceObservation.promotion_type != CLEARANCE)
 
 
 def source_label(obs: PriceObservation) -> str:
@@ -118,6 +127,7 @@ def current_prices(
             PriceObservation.store_id.in_(store_by_id),
             PriceObservation.observed_at >= since,
             visible(),
+            shelf_price(),
         )
         .order_by(PriceObservation.observed_at.desc(), PriceObservation.id.desc())
     ).all()
@@ -152,6 +162,7 @@ def price_stats(db: Session, product: Product, days: int = 90) -> dict | None:
             PriceObservation.observed_at >= since,
             PriceObservation.flagged.is_(False),
             visible(),
+            shelf_price(),
         )
     ).all()]
     if not prices:
@@ -183,6 +194,7 @@ def recent_median(db: Session, product_id: int, days: int = 90) -> tuple[float |
             PriceObservation.observed_at >= since,
             PriceObservation.flagged.is_(False),
             visible(),
+            shelf_price(),
         )
     ).all()]
     return (median(prices) if prices else None), len(prices)

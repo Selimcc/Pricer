@@ -147,7 +147,8 @@ def history(ean: str, days: int = Query(90, ge=7, le=365), db: Session = Depends
     rows = db.execute(
         select(PriceObservation, Store)
         .join(Store, Store.id == PriceObservation.store_id)
-        .where(PriceObservation.product_id == product.id, PriceObservation.observed_at >= since, pricing.visible())
+        .where(PriceObservation.product_id == product.id, PriceObservation.observed_at >= since, pricing.visible(),
+               pricing.shelf_price())
         .order_by(PriceObservation.observed_at)
     ).all()
     return {

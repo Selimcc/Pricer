@@ -12,11 +12,11 @@ Prices come from the community (dated, geolocated observations with a photo), fr
 - **Serverless or self-hosted, same code.** Runs on Vercel + Neon (serverless Postgres) + Vercel Blob for free, or on a home PC with Docker Compose. The API detects where it runs and picks its photo storage, receipt OCR engine and access-key policy accordingly.
 - **FastAPI + PostgreSQL/PostGIS.** "Around me" queries use `ST_DWithin` with a GiST index; stores are imported from OpenStreetMap once per area and kept in the database.
 - **One receipt photo, every price of your shopping trip.** OCR with Tesseract (self-hosted) or the OCR.space API (serverless), a French receipt parser (quantities, items sold by weight, loyalty discounts, coupons), then line-to-product matching backed by a per-retailer collective memory: once someone confirms that `THON NAT 3X80G` is a given product, everyone's next receipts fill in by themselves.
-- **Trust, not just prices.** Each price carries a confidence score (freshness with a 7-day half-life, Bayesian-averaged votes, photo and on-site GPS proof). Observations more than 5 km from the store are refused, outliers are flagged, contributions are rate limited in the database (works across serverless instances), barcodes are validated by their check digit, and public photos are re-encoded without their EXIF data (no phone GPS position leaks).
+- **Trust, not just prices.** Each price carries a confidence score (freshness with a 7-day half-life, Bayesian-averaged votes, photo and on-site GPS proof), and each contributor a reliability badge computed from how many of their reports others confirmed (rejections only count in the first 24 hours, when they mean the report was wrong rather than outdated). Observations more than 5 km from the store are refused, outliers are flagged, contributions are rate limited in the database (works across serverless instances), barcodes are validated by their check digit, and public photos are re-encoded without their EXIF data (no phone GPS position leaks).
 - **Open data first, own data over time.** Nightly import of the full Open Prices export for a region, product sheets from Open Food Facts and its sister databases queried in parallel, and a provider interface so a new price source is one class.
 - **Shopping list optimisation.** Estimated total per store, missing products, multi-store split when it is worth it, and equivalent private-label products substituted across retailers.
 - **An installable web app that works in the store.** The same React Native code runs in Safari and Chrome: barcode scanning in WebAssembly, full-resolution photos from the phone's camera, a service worker so the app starts without network, and price reports queued offline then sent with the time they were seen (idempotent retries). Crashes are reported to the API and shown in the admin dashboard.
-- **Production habits on a side project.** Alembic migrations applied during the Vercel build (production only) or at container start, 85 API tests against a real PostGIS database and a real OCR run, an end-to-end suite that drives the production web build in Chrome with a fake camera, ruff, GitHub Actions for the tests, the typecheck, the web build and the nightly import, Docker Compose, nightly backups and a named Cloudflare tunnel for the home server.
+- **Production habits on a side project.** Alembic migrations applied during the Vercel build (production only) or at container start, 94 API tests against a real PostGIS database and a real OCR run, an end-to-end suite that drives the production web build in Chrome with a fake camera, ruff, GitHub Actions for the tests, the typecheck, the web build and the nightly import, Docker Compose, nightly backups and a named Cloudflare tunnel for the home server.
 
 ## Features
 
@@ -26,6 +26,7 @@ Prices come from the community (dated, geolocated observations with a photo), fr
 - 90-day price history chart (regular vs promotional prices, usual price)
 - Receipt capture and review: confirm, scan the item, search or skip each line, then publish
 - Shopping list with a "where to shop" comparison
+- Anti-waste deals: short-dated products sold at a discount, reported by the community with the discount, a photo of the sticker and an on-site check, shown for 48 hours after the last "still there" and removed as soon as someone says it is gone; kept out of regular price comparisons
 - Contributor profile with level and confirmations received
 - Prices around your GPS position or around a city you pick (name or postcode)
 - Offline mode: last prices viewed stay available, price reports are sent when the network comes back
@@ -95,7 +96,7 @@ TEST_DATABASE_URL=postgresql+psycopg://grocery:grocery_dev_password@localhost:54
 
 The test database needs PostGIS and is emptied on every run. The receipt tests need `tesseract-ocr` and `tesseract-ocr-fra`. Network services (Vercel Blob, OCR.space, Open Prices) are replaced by fakes.
 
-The web app has an end-to-end suite that runs the production build in Chrome, with a fake camera filming a barcode and a mocked API: onboarding, scanning, photo resizing, back button, offline reports, offline start, error reports, updates, location refused, desktop and iPhone layouts.
+The web app has an end-to-end suite that runs the production build in Chrome, with a fake camera filming a barcode and a mocked API: onboarding, scanning, photo resizing, back button, offline reports, offline start, error reports, updates, anti-waste deals, location refused, desktop and iPhone layouts.
 
 ```bash
 cd mobile
@@ -115,7 +116,8 @@ python e2e/webapp_test.py
 | `GET /stores/nearby` · `GET /stores/{id}` | nearby stores, latest prices in a store |
 | `POST /observations` · `POST /observations/{id}/proof` · `POST /observations/{id}/vote` | report, prove, vote |
 | `GET/POST/PATCH/DELETE /users/{id}/list` · `GET /users/{id}/list/comparison` | shopping list and store comparison |
-| `GET /users/{id}/contributions` | contributor profile |
+| `GET /users/{id}/contributions` | contributor profile and reliability |
+| `GET /deals/nearby` | anti-waste deals around a point, in a store or for a product |
 | `POST /receipts` · `GET /receipts/{id}` · `PATCH /receipts/{id}/lines/{line}` · `POST /receipts/{id}/publish` | receipt upload, review and publishing |
 | `POST /client-errors` · `GET /client-errors` | app error reports (also shown in `/dashboard`) |
 
@@ -123,14 +125,14 @@ Configuration lives in `backend/app/core/config.py`; the main environment variab
 
 ## Known limitations
 
-- Anonymous identity per device, no accounts yet, so votes cannot be weighted by reputation.
+- Anonymous identity per device, no accounts yet: reliability is computed per device (a reinstall starts from scratch) and votes are not weighted by it yet.
 - Items sold by weight are read from receipts but not published yet: they need per-category prices per kilo.
 - Overpass is a free public service and can be slow or rate limited.
 - Online receipt reading depends on the OCR.space free tier (25,000 receipts a month, 500 a day per IP address).
 
 ## Roadmap
 
-- Accounts and reputation to weight votes
+- Accounts (e-mail sign-in, pseudonym) and votes weighted by reliability
 - Per-kilo prices for fresh produce, to publish weighted receipt items
 - Store map in the app
 - TestFlight build with EAS Update once more people test it

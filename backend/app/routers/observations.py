@@ -31,8 +31,9 @@ def recent_observations(
         select(PriceObservation, Product, Store)
         .join(Product, Product.id == PriceObservation.product_id)
         .join(Store, Store.id == PriceObservation.store_id)
-        # Le fil montre l'activité des gens et des bases ouvertes, pas les prix lus sur les sites
-        .where(PriceObservation.source.not_in(("online",)))
+        # Le fil montre l'activité des gens et des bases ouvertes, pas les prix lus sur les sites ;
+        # les produits à date courte ont leur propre rubrique (anti-gaspi).
+        .where(PriceObservation.source.not_in(("online",)), pricing.shelf_price())
     )
     distances: dict[int, float] = {}
     if latitude is not None and longitude is not None:
@@ -126,15 +127,20 @@ def create_observation(payload: ObservationCreate, db: Session = Depends(get_db)
             )
         gps_verified = distance_m <= settings.gps_verified_radius_m
 
-    # Prix anormal par rapport à ce qu'on connaît : accepté mais signalé.
-    flagged = False
-    med, count = pricing.recent_median(db, product.id)
-    if med and count >= 3 and not (0.4 * med <= float(payload.price) <= 2.5 * med):
-        flagged = True
-
     promo_type = payload.promotion_type if payload.is_promotion else None
     if payload.is_promotion and not promo_type:
         promo_type = "sale"
+    if payload.is_promotion and payload.regular_price is not None and payload.regular_price <= payload.price:
+        raise api_error(400, "regular_price_too_low",
+                        "Le prix sans la promo doit être plus élevé que le prix affiché.")
+
+    # Prix anormal par rapport à ce qu'on connaît : accepté mais signalé. Un produit à date courte
+    # peut légitimement coûter 70 % de moins.
+    flagged = False
+    med, count = pricing.recent_median(db, product.id)
+    low = 0.1 if promo_type == pricing.CLEARANCE else 0.4
+    if med and count >= 3 and not (low * med <= float(payload.price) <= 2.5 * med):
+        flagged = True
     label = (payload.promotion_label or PROMOTION_LABELS.get(promo_type or "", "")) if payload.is_promotion else None
 
     values = dict(
@@ -172,6 +178,9 @@ def create_observation(payload: ObservationCreate, db: Session = Depends(get_db)
     message = "Merci ! Ton prix est en ligne."
     if flagged:
         message = "Prix enregistré, mais il est très différent des autres relevés : il sera vérifié par la communauté."
+    elif promo_type == pricing.CLEARANCE:
+        message = (f"Merci ! Ton bon plan anti-gaspi est visible autour de toi pendant {settings.deals_max_age_hours} h."
+                   if gps_verified else "Bon plan publié. Une photo de l'étiquette aide les autres à y croire.")
     elif not gps_verified:
         message = "Prix enregistré. Ajoute une photo de l'étiquette pour qu'il soit plus fiable."
     return {"id": obs.id, "status": status, "gps_verified": gps_verified, "gps_distance_m": distance_m,
@@ -198,7 +207,9 @@ def vote_observation(observation_id: int, payload: VoteCreate, db: Session = Dep
     obs = db.get(PriceObservation, observation_id)
     if not obs:
         raise api_error(404, "observation_not_found", "Relevé introuvable.")
-    if obs.user_id == payload.user_id:
+    # On ne vote pas pour son propre relevé, sauf pour dire que son bon plan anti-gaspi est parti.
+    closing_own_deal = obs.promotion_type == pricing.CLEARANCE and payload.vote == -1
+    if obs.user_id == payload.user_id and not closing_own_deal:
         raise api_error(400, "own_observation", "Tu ne peux pas voter pour ton propre relevé.")
     existing = db.scalar(select(ObservationVote).where(
         ObservationVote.observation_id == observation_id,
