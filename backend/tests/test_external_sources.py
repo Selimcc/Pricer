@@ -90,6 +90,7 @@ def test_parse_overpass():
 def test_overpass_falls_back_to_mirrors(monkeypatch):
     """overpass-api.de bloque une partie d'AWS : vu en ligne, la connexion ne répondait jamais."""
     monkeypatch.setattr(settings, "overpass_urls", "https://blocked.example/api/interpreter, https://mirror.example/api")
+    monkeypatch.setattr(osm, "_server_failed_at", {})
     tried = []
 
     def fake_post(url, **kwargs):
@@ -101,6 +102,10 @@ def test_overpass_falls_back_to_mirrors(monkeypatch):
     monkeypatch.setattr(osm.httpx, "post", fake_post)
     assert [s["name"] for s in osm.fetch_overpass(48.95, 2.15, 3)] == ["Carrefour Market", "Lidl"]
     assert tried == ["https://blocked.example/api/interpreter", "https://mirror.example/api"]
+    # Le serveur en panne passe en dernier : la recherche suivante ne l'attend plus
+    tried.clear()
+    osm.fetch_overpass(48.95, 2.15, 3)
+    assert tried == ["https://mirror.example/api"]
 
     monkeypatch.setattr(settings, "overpass_urls", "https://blocked.example/api/interpreter")
     assert osm.fetch_overpass(48.95, 2.15, 3) is None
