@@ -1,0 +1,4 @@
+# Tests de bout en bout de la version web (python e2e/webapp_test.py, après npm run build:web)
+playwright==1.63.0
+numpy==2.5.3
+pillow==11.0.0
