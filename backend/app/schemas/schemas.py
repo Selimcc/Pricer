@@ -59,6 +59,21 @@ class ObservationCreate(BaseModel):
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     proof_image_url: str | None = None
+    # Relevé fait sans réseau et envoyé plus tard par l'app : moment du relevé en magasin.
+    observed_at: datetime | None = None
+    # Identifiant tiré par l'app pour ce relevé : un envoi rejoué ne crée pas de doublon.
+    client_ref: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_\-]{8,48}$")
+
+
+class ClientErrorIn(BaseModel):
+    """Erreur remontée par l'app. Les textes trop longs sont coupés plutôt que refusés."""
+
+    message: str = Field(min_length=1, max_length=5000)
+    stack: str | None = Field(default=None, max_length=20000)
+    route: str | None = Field(default=None, max_length=1000)
+    platform: Literal["web", "ios", "android"] = "web"
+    app_version: str | None = Field(default=None, max_length=40)
+    user_id: str = Field(pattern=USER_ID_PATTERN)
 
 
 class VoteCreate(BaseModel):

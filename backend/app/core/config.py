@@ -92,6 +92,10 @@ class Settings(BaseSettings):
     gps_max_distance_km: float = 5.0
     max_contributions_per_hour: int = 40
     max_receipts_per_hour: int = 20
+    max_client_errors_per_hour: int = 20
+    # Relevé fait hors ligne : accepté s'il a moins de 3 jours (les prix ont pu changer depuis)
+    offline_max_age_hours: int = 72
+    client_errors_keep_days: int = 30
 
     # --- Photos ---------------------------------------------------------------
     # auto : Vercel Blob s'il est relié au projet, sinon le disque (serveur maison), sinon pas de photos.

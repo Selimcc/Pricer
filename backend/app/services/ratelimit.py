@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import PriceObservation, Receipt
+from app.models import ClientError, PriceObservation, Receipt
 
 WINDOW = timedelta(hours=1)
 
@@ -19,10 +19,13 @@ def _since() -> datetime:
 
 
 def observations_allowed(db: Session, user_id: str, limit: int) -> bool:
+    # Compté à la réception : un relevé fait hors ligne garde son heure de relevé (observed_at)
+    # mais compte dans l'heure où il arrive. Les anciens relevés n'ont pas de created_at.
+    received = func.coalesce(PriceObservation.created_at, PriceObservation.observed_at)
     count = db.scalar(select(func.count()).select_from(PriceObservation).where(
         PriceObservation.user_id == user_id,
         PriceObservation.source == "community",
-        PriceObservation.observed_at >= _since(),
+        received >= _since(),
     )) or 0
     return count < limit
 
@@ -30,5 +33,12 @@ def observations_allowed(db: Session, user_id: str, limit: int) -> bool:
 def receipts_allowed(db: Session, user_id: str, limit: int) -> bool:
     count = db.scalar(select(func.count()).select_from(Receipt).where(
         Receipt.user_id == user_id, Receipt.created_at >= _since(),
+    )) or 0
+    return count < limit
+
+
+def client_errors_allowed(db: Session, user_id: str, limit: int) -> bool:
+    count = db.scalar(select(func.count()).select_from(ClientError).where(
+        ClientError.user_id == user_id, ClientError.created_at >= _since(),
     )) or 0
     return count < limit

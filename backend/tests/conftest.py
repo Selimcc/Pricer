@@ -32,7 +32,7 @@ from app.main import app  # noqa: E402
 from app.migrate import upgrade_database  # noqa: E402
 from app.models import PriceObservation, Product, Store  # noqa: E402
 
-TABLES = ("receipt_lines, receipts, receipt_label_mappings, observation_votes, price_observations, "
+TABLES = ("client_errors, receipt_lines, receipts, receipt_label_mappings, observation_votes, price_observations, "
           "shopping_list_items, osm_import_areas, online_offers, online_catalog_urls, online_retailer_state, "
           "product_group_members, product_groups, "
           "stores, products")
