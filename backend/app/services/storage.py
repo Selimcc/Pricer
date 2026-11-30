@@ -74,6 +74,10 @@ class LocalStorage:
         target.write_bytes(data)
         return f"{self.url_prefix}/{relative}" if self.url_prefix else relative
 
+    def delete(self, url: str) -> None:
+        relative = url.removeprefix(f"{self.url_prefix}/") if self.url_prefix else url
+        (self.root / relative).unlink(missing_ok=True)
+
 
 class VercelBlobStorage:
     """Store Vercel Blob public, relié au projet Vercel (variables posées par Vercel)."""
@@ -90,8 +94,16 @@ class VercelBlobStorage:
                                    cache_control_max_age=CACHE_SECONDS)
         except blob.BlobError as exc:
             print(f"[storage] Vercel Blob : {type(exc).__name__} {exc}")
-            raise StorageError("Vercel Blob a refusé la photo.") from exc
+            raise StorageError(f"Vercel Blob a refusé la photo ({type(exc).__name__}).") from exc
         return result.url
+
+    def delete(self, url: str) -> None:
+        from vercel.blob import sync as blob
+
+        try:
+            blob.delete_blob(url)
+        except blob.BlobError as exc:
+            raise StorageError(f"Vercel Blob n'a pas effacé la photo ({type(exc).__name__}).") from exc
 
 
 class DisabledStorage:
@@ -99,6 +111,9 @@ class DisabledStorage:
 
     def save(self, data: bytes, folder: str) -> str:
         raise StorageUnavailable("Aucun stockage de photos n'est configuré sur ce serveur.")
+
+    def delete(self, url: str) -> None:
+        pass
 
 
 def public_storage() -> LocalStorage | VercelBlobStorage | DisabledStorage:
@@ -113,6 +128,17 @@ def public_storage() -> LocalStorage | VercelBlobStorage | DisabledStorage:
 def save_public_photo(data: bytes, folder: str) -> str:
     """Photo visible par tous (étiquette, emballage) -> URL à enregistrer en base."""
     return public_storage().save(normalize_image(data), folder)
+
+
+def self_test() -> None:
+    """Écrit puis efface une image minuscule : lève StorageError si le stockage ne marche pas."""
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), "white").save(buf, format="JPEG")
+    store = public_storage()
+    url = store.save(buf.getvalue(), "healthcheck")
+    store.delete(url)
 
 
 def save_receipt_photo(data: bytes) -> str | None:

@@ -151,6 +151,27 @@ def test_proof_photo_goes_to_vercel_blob(client, factory, monkeypatch):
     assert kw["access"] == "public" and kw["content_type"] == "image/jpeg"
 
 
+def test_photo_storage_self_test(client, monkeypatch, tmp_path):
+    from vercel.blob import sync as blob
+
+    monkeypatch.setattr(settings, "upload_dir", str(tmp_path))
+    assert client.post("/health/photos").json() == {"photos": "ok", "backend": "local"}
+    assert not list(tmp_path.rglob("*.jpg"))  # l'image de test est effacée
+
+    deleted = []
+    monkeypatch.setattr(settings, "storage_backend", "vercel_blob")
+    monkeypatch.setattr(blob, "put_blob", lambda path, body, **kw: SimpleNamespace(url=f"https://b/{path}"))
+    monkeypatch.setattr(blob, "delete_blob", lambda url: deleted.append(url))
+    assert client.post("/health/photos").json()["photos"] == "ok" and deleted[0].startswith("https://b/healthcheck/")
+
+    def refuse(*a, **kw):
+        raise blob.BlobCredentialsError("no token")
+
+    monkeypatch.setattr(blob, "put_blob", refuse)
+    r = client.post("/health/photos").json()
+    assert r["photos"] == "error" and "BlobCredentialsError" in r["detail"]
+
+
 def test_photos_disabled_without_storage(client, factory, monkeypatch):
     monkeypatch.setattr(settings, "storage_backend", "none")
     factory.product(ean="3254381025887")

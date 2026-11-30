@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.db import get_db
 from app.models import ObservationVote, OsmImportArea, PriceObservation, Product, ShoppingListItem, Store
+from app.services import storage
 from app.services.receipts import ocr
 
 router = APIRouter(tags=["Système"])
@@ -45,6 +46,17 @@ def health(db: Session = Depends(get_db)):
     if info["schema"] != "ok":
         info["status"] = "degraded"
     return info
+
+
+@router.post("/health/photos")
+def photos_check():
+    """Écrit puis efface une petite image : vérifie le stockage des photos (Vercel Blob…) sans
+    toucher aux données. Derrière la clé d'accès, comme toute écriture."""
+    try:
+        storage.self_test()
+    except storage.StorageError as exc:
+        return {"photos": "error", "backend": settings.resolved_storage, "detail": str(exc)}
+    return {"photos": "ok", "backend": settings.resolved_storage}
 
 
 @router.get("/ping")
