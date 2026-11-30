@@ -9,12 +9,13 @@ Prices come from the community (dated, geolocated observations with a photo), fr
 
 ## Highlights
 
+- **Serverless or self-hosted, same code.** Runs on Vercel + Neon (serverless Postgres) + Vercel Blob for free, or on a home PC with Docker Compose. The API detects where it runs and picks its photo storage, receipt OCR engine and access-key policy accordingly.
 - **FastAPI + PostgreSQL/PostGIS.** "Around me" queries use `ST_DWithin` with a GiST index; stores are imported from OpenStreetMap once per area and kept in the database.
-- **One receipt photo, every price of your shopping trip.** Local OCR with Tesseract, a French receipt parser (quantities, items sold by weight, loyalty discounts, coupons), then line-to-product matching backed by a per-retailer collective memory: once someone confirms that `THON NAT 3X80G` is a given product, everyone's next receipts fill in by themselves.
-- **Trust, not just prices.** Each price carries a confidence score (freshness with a 7-day half-life, Bayesian-averaged votes, photo and on-site GPS proof). Observations more than 5 km from the store are refused, outliers are flagged, contributions are rate limited, barcodes are validated by their check digit.
+- **One receipt photo, every price of your shopping trip.** OCR with Tesseract (self-hosted) or the OCR.space API (serverless), a French receipt parser (quantities, items sold by weight, loyalty discounts, coupons), then line-to-product matching backed by a per-retailer collective memory: once someone confirms that `THON NAT 3X80G` is a given product, everyone's next receipts fill in by themselves.
+- **Trust, not just prices.** Each price carries a confidence score (freshness with a 7-day half-life, Bayesian-averaged votes, photo and on-site GPS proof). Observations more than 5 km from the store are refused, outliers are flagged, contributions are rate limited in the database (works across serverless instances), barcodes are validated by their check digit, and public photos are re-encoded without their EXIF data (no phone GPS position leaks).
 - **Open data first, own data over time.** Nightly import of the full Open Prices export for a region, product sheets from Open Food Facts and its sister databases queried in parallel, and a provider interface so a new price source is one class.
 - **Shopping list optimisation.** Estimated total per store, missing products, multi-store split when it is worth it, and equivalent private-label products substituted across retailers.
-- **Production habits on a side project.** Alembic migrations (including an automatic upgrade path from the v0.2 schema), 53 tests against a real PostGIS database and a real OCR run, ruff, GitHub Actions for the backend and the mobile typecheck, Docker Compose, nightly backups and a named Cloudflare tunnel for a home server.
+- **Production habits on a side project.** Alembic migrations applied during the Vercel build (production only) or at container start, 74 tests against a real PostGIS database and a real OCR run, ruff, GitHub Actions for the tests, the mobile typecheck and the nightly import, Docker Compose, nightly backups and a named Cloudflare tunnel for the home server.
 
 ## Features
 
@@ -31,21 +32,22 @@ Prices come from the community (dated, geolocated observations with a photo), fr
 
 ```text
 Phone (Expo / React Native)
-        │ HTTPS (local Wi-Fi, or a Cloudflare tunnel with an API key)
+        │ HTTPS + access key (X-Pricer-Key)
         ▼
-FastAPI ──► PostgreSQL + PostGIS
+FastAPI ──► PostgreSQL + PostGIS        online: Neon (pooled)      home: Docker container
+   │    ──► photos                      online: Vercel Blob        home: disk, served under /uploads
+   │    ──► receipt OCR                 online: OCR.space          home: Tesseract
    │
    ├──► Open Food Facts & sister databases   (product sheets)
-   ├──► Open Prices                          (public prices, nightly import)
+   ├──► Open Prices                          (public prices)
    └──► Overpass / OpenStreetMap             (stores)
 
-worker:  nightly Open Prices import and product enrichment
-backup:  nightly pg_dump, 14 days kept
+nightly: Open Prices import + product enrichment   online: GitHub Actions   home: worker container
 ```
 
-The phone never talks to PostgreSQL directly, and PostgreSQL is only exposed on the host (127.0.0.1).
+The phone never talks to the database directly. Online, the API runs as a single Vercel function in Frankfurt, next to the Neon database; schema migrations run during the production build. At home, PostgreSQL is only exposed on the host (127.0.0.1) and a Cloudflare tunnel gives the phone a fixed address.
 
-**Stack:** Python 3.12, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16 + PostGIS, Tesseract, Docker Compose, Expo / React Native, TypeScript, react-native-svg, GitHub Actions.
+**Stack:** Python 3.12, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16 + PostGIS, Vercel, Neon, Vercel Blob, Tesseract / OCR.space, Docker Compose, Expo / React Native, TypeScript, react-native-svg, GitHub Actions.
 
 ## Run it locally
 
@@ -56,7 +58,7 @@ docker compose up --build -d
 curl http://localhost:8000/health
 ```
 
-On start-up, `python -m app.migrate` brings the database schema up to date, then adds demo data (`SEED_DEMO=false` to skip it).
+On start-up, `python -m app.migrate` brings the database schema up to date (`SEED_DEMO=true` also adds fictional demo stores in central Paris).
 
 **Mobile**
 
@@ -69,13 +71,12 @@ npx expo start
 
 Scan the QR code with Expo Go; the phone and the PC must be on the same Wi-Fi. To test without moving, set `EXPO_PUBLIC_DEMO_LOCATION=true` in `mobile/.env` and scan `3017620422003`.
 
-**Using it in a store (4G)**
+**Using it anywhere (4G)**
 
-1. Copy `.env.example` to `.env` and put a long secret in `APP_API_KEY`; put the same value in `mobile/.env` as `EXPO_PUBLIC_API_KEY`.
-2. Start the free Cloudflare tunnel: `docker compose --profile tunnel up -d`, then read the `https://….trycloudflare.com` address in `docker compose logs tunnel`.
-3. In the app, **Moi → Serveur → Modifier**, paste the address, then test and save.
+- **Online (recommended):** deploy the API on Vercel with a Neon database, a Vercel Blob store and nightly imports through GitHub Actions, all on free tiers. Step by step in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#online-vercel--neon).
+- **Home server:** a Cloudflare tunnel in front of Docker Compose (`docker compose --profile tunnel up -d` for a temporary address, or a named tunnel on your domain), see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#home-server-docker).
 
-Requests coming through the tunnel must carry `X-Pricer-Key`, otherwise the API answers 401; the local network is unchanged. For a permanent address on your own domain, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Either way, put the address and the access key (`APP_API_KEY`) in `mobile/.env`, or in the app: **Moi → Serveur → Modifier**. Online, every request must carry `X-Pricer-Key`; at home, only those coming through the tunnel.
 
 ## Tests
 
@@ -85,12 +86,13 @@ pip install -r requirements-dev.txt
 TEST_DATABASE_URL=postgresql+psycopg://grocery:grocery_dev_password@localhost:5432/grocery_test pytest
 ```
 
-The test database needs PostGIS and is emptied on every run. The receipt tests need `tesseract-ocr` and `tesseract-ocr-fra`.
+The test database needs PostGIS and is emptied on every run. The receipt tests need `tesseract-ocr` and `tesseract-ocr-fra`. Network services (Vercel Blob, OCR.space, Open Prices) are replaced by fakes.
 
 ## Main endpoints
 
 | | |
 |---|---|
+| `GET /health` · `GET /ping` | status (database, schema, photo storage, OCR engine), key check |
 | `GET /products/{ean}` | product sheet (our database, then Open Food Facts) |
 | `POST /products` · `POST /products/{ean}/image` | add an unknown product, add a packaging photo |
 | `GET /products/{ean}/comparison` · `GET /products/{ean}/history` | current prices around a point, price history |
@@ -100,13 +102,14 @@ The test database needs PostGIS and is emptied on every run. The receipt tests n
 | `GET /users/{id}/contributions` | contributor profile |
 | `POST /receipts` · `GET /receipts/{id}` · `PATCH /receipts/{id}/lines/{line}` · `POST /receipts/{id}/publish` | receipt upload, review and publishing |
 
-Configuration lives in `backend/app/core/config.py` (environment variables such as `SEED_DEMO`, `IMPORT_BBOX`, `PRICE_MAX_AGE_DAYS`, `GPS_MAX_DISTANCE_KM`, `MAX_CONTRIBUTIONS_PER_HOUR`).
+Configuration lives in `backend/app/core/config.py`; the main environment variables are listed in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#configuration-reference).
 
 ## Known limitations
 
 - Anonymous identity per device, no accounts yet, so votes cannot be weighted by reputation.
 - Items sold by weight are read from receipts but not published yet: they need per-category prices per kilo.
 - Overpass is a free public service and can be slow or rate limited.
+- Online receipt reading depends on the OCR.space free tier (25,000 receipts a month, 500 a day per IP address).
 
 ## Roadmap
 
