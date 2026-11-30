@@ -7,6 +7,7 @@ Données © contributeurs OpenStreetMap, licence ODbL.
 """
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 import httpx
 from sqlalchemy import select
@@ -92,18 +93,21 @@ def get_or_create_osm_store(db: Session, data: dict) -> Store:
 
 
 def fetch_overpass(latitude: float, longitude: float, radius_km: float) -> list[dict] | None:
-    try:
-        response = httpx.post(
-            settings.overpass_url,
-            data={"data": _overpass_query(latitude, longitude, radius_km)},
-            headers={"User-Agent": settings.http_user_agent},
-            timeout=25.0,
-        )
-        response.raise_for_status()
-        return parse_overpass(response.json())
-    except Exception as exc:  # réseau, quota Overpass, JSON invalide…
-        print(f"[osm] import impossible : {exc}")
-        return None
+    """Premier serveur Overpass qui répond (les serveurs publics sont souvent saturés ou bloquent)."""
+    query = _overpass_query(latitude, longitude, radius_km)
+    for url in settings.overpass_endpoints:
+        try:
+            response = httpx.post(
+                url,
+                data={"data": query},
+                headers={"User-Agent": settings.http_user_agent},
+                timeout=httpx.Timeout(25.0, connect=5.0),  # un serveur qui bloque ne répond pas du tout
+            )
+            response.raise_for_status()
+            return parse_overpass(response.json())
+        except Exception as exc:  # réseau, quota Overpass, JSON invalide…
+            print(f"[osm] {urlsplit(url).hostname} : import impossible ({exc!r})")
+    return None
 
 
 def area_is_covered(db: Session, latitude: float, longitude: float, radius_km: float) -> bool:

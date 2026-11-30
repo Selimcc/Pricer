@@ -107,6 +107,8 @@ Photos taken on the home server stay on its disk: those prices keep their "photo
 | What you see | What to do |
 |---|---|
 | `/health` → `"database": "error"` | The Neon database is not connected: Storage tab, then redeploy. |
+| `/health` → `"database": "invalid_url"`, or the build says `DATABASE_URL n'est pas une chaîne de connexion PostgreSQL complète` | Only part of the connection string was pasted (often just the password). Paste the whole `postgresql://…` string from Neon → Connect (if the copy button does nothing, select the text by hand), then redeploy. |
+| No stores around a point, `"osm_import": "failed"` | The public Overpass servers are busy or block the host. The function logs (`[osm]`) show each server tried; set `OVERPASS_URLS` to other mirrors if needed. |
 | `/health` → `"schema": "migration_needed"` | Redeploy, or Actions → Database → Run workflow → `migrate`. |
 | App: "la clé d'accès est refusée" | Same value in Vercel (`APP_API_KEY`) and in the app (`.env` or Moi → Serveur). |
 | Photo upload → `photos_disabled` | Connect a **public** Blob store, then redeploy. |
@@ -216,5 +218,6 @@ All settings are environment variables (Vercel: Settings → Environment Variabl
 | `MIGRATE_ON_BUILD` | production only | Force (`true`) or skip (`false`) the migration during Vercel builds. |
 | `SEED_DEMO` | `false` | Fictional demo stores and prices in central Paris. |
 | `IMPORT_BBOX` | Île-de-France | Area of the nightly Open Prices import (`lat_min,lon_min,lat_max,lon_max`). |
+| `OVERPASS_URLS` | auto | OpenStreetMap store servers, tried in order (comma-separated). Auto: the private.coffee and dresel.systems mirrors (both in the EU) on Vercel (overpass-api.de blocks part of AWS), overpass-api.de first at home. |
 | `PRICE_MAX_AGE_DAYS` | `120` | Oldest price shown as current. |
 | `MAX_CONTRIBUTIONS_PER_HOUR` / `MAX_RECEIPTS_PER_HOUR` | `40` / `20` | Per-device limits, counted in the database. |

@@ -25,7 +25,26 @@ def normalize_database_url(url: str) -> str:
 
 def is_pooled(url: str) -> bool:
     """Connexion par le pooler PgBouncer de Neon (hôte « ep-…-pooler.… »)."""
-    return "-pooler" in (urlsplit(url).hostname or "")
+    try:
+        return "-pooler" in (urlsplit(url).hostname or "")
+    except ValueError:
+        return False
+
+
+def database_url_problem(url: str, name: str = "DATABASE_URL") -> str | None:
+    """Ce qui cloche dans l'adresse de la base, sans jamais la recopier : elle contient le mot de passe.
+
+    Erreur classique : coller seulement le mot de passe Neon (« npg_… ») au lieu de la chaîne complète.
+    """
+    try:
+        parts = urlsplit(url)
+        if parts.scheme.startswith("postgresql") and parts.hostname:
+            return None
+    except ValueError:
+        pass
+    return (f"{name} n'est pas une chaîne de connexion PostgreSQL complète. Colle toute la chaîne "
+            "(postgresql://utilisateur:mot-de-passe@hôte/base?sslmode=require, Neon → Connect), "
+            "pas seulement le mot de passe.")
 
 
 class Settings(BaseSettings):
@@ -59,7 +78,8 @@ class Settings(BaseSettings):
     enable_open_prices: bool = True
     enable_osm_import: bool = True
     http_user_agent: str = "Pricer/0.8 (github.com/Selimcc/Pricer)"
-    overpass_url: str = "https://overpass-api.de/api/interpreter"
+    # Serveurs Overpass (magasins OpenStreetMap), essayés dans l'ordre ; vide = choix automatique.
+    overpass_urls: str = Field("", validation_alias=AliasChoices("OVERPASS_URLS", "OVERPASS_URL"))
     open_prices_url: str = "https://prices.openfoodfacts.org/api/v1"
 
     # Fenêtres de temps
@@ -118,6 +138,16 @@ class Settings(BaseSettings):
     @property
     def api_key_everywhere(self) -> bool:
         return self.vercel if self.require_api_key is None else self.require_api_key
+
+    @property
+    def overpass_endpoints(self) -> list[str]:
+        if self.overpass_urls.strip():
+            return [url.strip() for url in self.overpass_urls.split(",") if url.strip()]
+        # overpass-api.de bloque une partie d'AWS (donc Vercel) et n'accepte pas les applis hébergées
+        # sur ce genre de plateforme : en ligne, on passe directement par les miroirs publics.
+        mirrors = ["https://overpass.private.coffee/api/interpreter",
+                   "https://ovp.dresel.systems/api/interpreter"]
+        return mirrors if self.vercel else ["https://overpass-api.de/api/interpreter", *mirrors]
 
     @property
     def blob_configured(self) -> bool:

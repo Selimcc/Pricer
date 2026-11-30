@@ -1,6 +1,8 @@
 """Open Prices et OpenStreetMap, avec des réponses enregistrées (pas de réseau)."""
 from datetime import datetime, timedelta, timezone
 
+import httpx
+
 from app.core.config import settings
 from app.models import PriceObservation, Store
 from app.services import osm
@@ -83,6 +85,32 @@ def test_parse_overpass():
     stores = osm.parse_overpass(OVERPASS_RESPONSE)
     assert [s["name"] for s in stores] == ["Carrefour Market", "Lidl"]
     assert stores[0]["address"] == "12 Rue de Paris" and stores[1]["latitude"] == 48.94
+
+
+def test_overpass_falls_back_to_mirrors(monkeypatch):
+    """overpass-api.de bloque une partie d'AWS : vu en ligne, la connexion ne répondait jamais."""
+    monkeypatch.setattr(settings, "overpass_urls", "https://blocked.example/api/interpreter, https://mirror.example/api")
+    tried = []
+
+    def fake_post(url, **kwargs):
+        tried.append(url)
+        if "blocked" in url:
+            raise httpx.ConnectTimeout("timed out")
+        return httpx.Response(200, json=OVERPASS_RESPONSE, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(osm.httpx, "post", fake_post)
+    assert [s["name"] for s in osm.fetch_overpass(48.95, 2.15, 3)] == ["Carrefour Market", "Lidl"]
+    assert tried == ["https://blocked.example/api/interpreter", "https://mirror.example/api"]
+
+    monkeypatch.setattr(settings, "overpass_urls", "https://blocked.example/api/interpreter")
+    assert osm.fetch_overpass(48.95, 2.15, 3) is None
+
+    # Choix automatique : en ligne (Vercel), jamais overpass-api.de
+    monkeypatch.setattr(settings, "overpass_urls", "")
+    monkeypatch.setattr(settings, "vercel", True)
+    assert settings.overpass_endpoints and not any("overpass-api.de" in u for u in settings.overpass_endpoints)
+    monkeypatch.setattr(settings, "vercel", False)
+    assert settings.overpass_endpoints[0] == "https://overpass-api.de/api/interpreter"
 
 
 def test_area_import_is_cached(client, db, monkeypatch):

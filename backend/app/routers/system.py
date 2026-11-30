@@ -6,6 +6,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app import db as app_db
 from app.core.config import settings
 from app.db import get_db
 from app.models import ObservationVote, OsmImportArea, PriceObservation, Product, ShoppingListItem, Store
@@ -16,6 +17,12 @@ router = APIRouter(tags=["Système"])
 
 API_VERSION = "0.8.0"
 DASHBOARD_FILE = Path(__file__).resolve().parent.parent / "static" / "dashboard.html"
+
+
+@router.get("/", include_in_schema=False)
+def root():
+    """Adresse de base de l'API (ouverte dans un navigateur) : ce que c'est et où aller."""
+    return {"name": "Pricer API", "version": API_VERSION, "health": "/health", "docs": "/docs"}
 
 
 @router.get("/health")
@@ -30,6 +37,8 @@ def health(db: Session = Depends(get_db)):
         "photos": settings.resolved_storage,
         "receipts": ocr.resolved_engine() or "off",
     }
+    if app_db.DATABASE_PROBLEM:
+        return {**info, "status": "degraded", "database": "invalid_url"}
     try:
         db.execute(text("SELECT 1"))
         info["database"] = "ok"

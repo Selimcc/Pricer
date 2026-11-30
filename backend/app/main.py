@@ -24,7 +24,7 @@ app = FastAPI(
 
 # Toujours ouverts : vérifier que le serveur répond, lire la doc, afficher le tableau de bord
 # (qui demande lui-même la clé pour charger ses chiffres).
-PUBLIC_PATHS = ("/health", "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json", "/dashboard")
+PUBLIC_PATHS = ("/", "/health", "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json", "/dashboard")
 PUBLIC_PREFIXES = ("/uploads/",)
 
 

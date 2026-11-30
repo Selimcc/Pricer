@@ -1,8 +1,10 @@
+import sys
+
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-from app.core.config import is_pooled, settings
+from app.core.config import LOCAL_DATABASE_URL, database_url_problem, is_pooled, settings
 
 
 def make_engine(url: str, *, serverless: bool = False, **overrides) -> Engine:
@@ -25,7 +27,12 @@ def make_engine(url: str, *, serverless: bool = False, **overrides) -> Engine:
     return create_engine(url, **options)
 
 
-engine = make_engine(settings.database_url, serverless=settings.vercel)
+# Adresse inutilisable : l'API démarre quand même et /health répond « invalid_url ».
+# (create_engine planterait au démarrage en recopiant l'adresse, mot de passe compris, dans les logs.)
+DATABASE_PROBLEM = database_url_problem(settings.database_url)
+if DATABASE_PROBLEM:
+    print(f"[db] {DATABASE_PROBLEM}", file=sys.stderr)
+engine = make_engine(LOCAL_DATABASE_URL if DATABASE_PROBLEM else settings.database_url, serverless=settings.vercel)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 
