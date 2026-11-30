@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
-import { api } from "../api";
-import { API_URL, FORCE_DEMO_LOCATION } from "../config";
+import { ApiError, api } from "../api";
+import { API_KEY, API_URL, FORCE_DEMO_LOCATION } from "../config";
 import { relativeDate } from "../format";
 import { useApp } from "../state";
 import { colors, fonts, radius, space, type } from "../theme";
@@ -155,12 +155,22 @@ export function ProfileScreen() {
   );
 }
 
-/** Adresse du serveur : Wi-Fi à la maison, tunnel https en magasin. Modifiable sans relancer l'app. */
+/**
+ * Serveur : l'API en ligne par défaut (adresse du .env). Pour le serveur maison : l'adresse
+ * Wi-Fi du PC ou celle du tunnel. Modifiable sans relancer l'app, avec la clé d'accès.
+ */
 function ServerSetting() {
-  const { serverUrl, setServerUrl, showToast } = useApp();
+  const { serverUrl, setServerUrl, apiKey, setApiKeyOverride, showToast } = useApp();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(serverUrl);
+  const [key, setKey] = useState(apiKey);
   const [testing, setTesting] = useState(false);
+
+  function startEditing() {
+    setValue(serverUrl);
+    setKey(apiKey);
+    setEditing(true);
+  }
 
   async function save() {
     const url = value.trim().replace(/\/$/, "");
@@ -168,16 +178,25 @@ function ServerSetting() {
       showToast("L'adresse doit commencer par http:// ou https://", "error");
       return;
     }
-    const previous = serverUrl;
-    setServerUrl(url);
+    const previous = { url: serverUrl, key: apiKey };
+    setServerUrl(url === API_URL ? null : url);
+    setApiKeyOverride(key.trim() === API_KEY ? null : key);
     setTesting(true);
     try {
       const h = await api.health();
-      showToast(`Serveur joignable (API ${h.version}).`, "success");
+      await api.ping(); // la clé est-elle acceptée ?
+      showToast(`Serveur joignable (API ${h.version}${h.hosting === "vercel" ? ", en ligne" : ""}).`, "success");
       setEditing(false);
     } catch (e) {
-      setServerUrl(previous === API_URL ? null : previous);
-      showToast(e instanceof Error ? e.message : "Serveur injoignable.", "error");
+      setServerUrl(previous.url === API_URL ? null : previous.url);
+      setApiKeyOverride(previous.key === API_KEY ? null : previous.key);
+      const message =
+        e instanceof ApiError && e.code === "api_key_required"
+          ? "Serveur joignable, mais la clé d'accès est refusée."
+          : e instanceof Error
+            ? e.message
+            : "Serveur injoignable.";
+      showToast(message, "error");
     } finally {
       setTesting(false);
     }
@@ -188,7 +207,7 @@ function ServerSetting() {
       <Row style={{ justifyContent: "space-between" }}>
         <Text style={type.bodyStrong}>Serveur</Text>
         {!editing && (
-          <Pressable onPress={() => { setValue(serverUrl); setEditing(true); }} hitSlop={8}>
+          <Pressable onPress={startEditing} hitSlop={8} accessibilityRole="button" accessibilityLabel="Modifier le serveur">
             <Text style={[type.small, { color: colors.ink, fontFamily: fonts.semibold }]}>Modifier</Text>
           </Pressable>
         )}
@@ -201,28 +220,48 @@ function ServerSetting() {
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType="url"
-            placeholder="https://xxx.trycloudflare.com"
+            placeholder="https://ton-api.vercel.app"
             placeholderTextColor={colors.muted}
             style={styles.serverInput}
+            accessibilityLabel="Adresse du serveur"
+          />
+          <TextInput
+            value={key}
+            onChangeText={setKey}
+            autoCapitalize="none"
+            autoCorrect={false}
+            secureTextEntry
+            placeholder="Clé d'accès (APP_API_KEY)"
+            placeholderTextColor={colors.muted}
+            style={styles.serverInput}
+            accessibilityLabel="Clé d'accès"
           />
           <Text style={type.tiny}>
-            À la maison : l'adresse Wi-Fi du PC. En magasin : l'adresse du tunnel affichée par « docker compose logs tunnel ».
+            En ligne : l'adresse Vercel de l'API et sa clé. Serveur maison : l'adresse Wi-Fi du PC (http://192.168…) ou celle
+            du tunnel affichée par « docker compose logs tunnel ».
           </Text>
           <Row>
             <Button label="Tester et enregistrer" compact onPress={save} loading={testing} style={{ flex: 1 }} />
             <Button label="Annuler" variant="ghost" compact onPress={() => setEditing(false)} />
           </Row>
-          {serverUrl !== API_URL && (
+          {(serverUrl !== API_URL || apiKey !== API_KEY) && (
             <Button
-              label="Revenir à l'adresse du .env"
+              label="Revenir aux réglages par défaut"
               variant="ghost"
               compact
-              onPress={() => { setServerUrl(null); setEditing(false); }}
+              onPress={() => {
+                setServerUrl(null);
+                setApiKeyOverride(null);
+                setEditing(false);
+              }}
             />
           )}
         </View>
       ) : (
-        <Text style={type.tiny}>{serverUrl}</Text>
+        <Text style={type.tiny}>
+          {serverUrl}
+          {apiKey ? " · clé d'accès enregistrée" : ""}
+        </Text>
       )}
     </View>
   );

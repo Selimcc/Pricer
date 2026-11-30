@@ -1,8 +1,12 @@
 export const APP_NAME = "Pricer";
 
+/**
+ * Adresse de l'API : en ligne, l'adresse Vercel (https://…vercel.app) ; serveur maison,
+ * l'adresse Wi-Fi du PC ou celle du tunnel. Modifiable ensuite dans l'onglet Moi.
+ */
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? "http://192.168.1.100:8000").replace(/\/$/, "");
 
-/** Clé exigée par l'API quand on passe par le tunnel Internet (même valeur que APP_API_KEY). */
+/** Clé d'accès de l'API (même valeur que APP_API_KEY côté serveur). */
 export const API_KEY = process.env.EXPO_PUBLIC_API_KEY ?? "";
 
 /** Forcer la position de démo (Paris centre) : EXPO_PUBLIC_DEMO_LOCATION=true */

@@ -4,13 +4,13 @@ import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { api } from "../api";
+import { ApiError, api } from "../api";
 import { APP_NAME } from "../config";
 import { distance, isValidBarcode, relativeDate } from "../format";
 import { useApp } from "../state";
 import { colors, fonts, radius, space, type } from "../theme";
 import type { RecentObservation } from "../types";
-import { PriceTag, ProductThumb, PromoSticker, Row, SectionTitle } from "../ui";
+import { Button, PriceTag, ProductThumb, PromoSticker, Row, SectionTitle } from "../ui";
 
 export function HomeScreen() {
   const { push, setTab, recent, coords, locationMode, refreshLocation } = useApp();
@@ -20,8 +20,11 @@ export function HomeScreen() {
   const [place, setPlace] = useState<string | null>(null);
   const [feed, setFeed] = useState<RecentObservation[]>([]);
   const [feedIsLocal, setFeedIsLocal] = useState(false);
+  const [serverProblem, setServerProblem] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
-  // Prix autour de toi d'abord ; s'il n'y en a aucun, les derniers prix relevés ailleurs
+  // Prix autour de toi d'abord ; s'il n'y en a aucun, les derniers prix relevés ailleurs.
+  // C'est aussi le premier appel au serveur : s'il échoue, on le dit tout de suite.
   useEffect(() => {
     let cancelled = false;
     api
@@ -31,13 +34,19 @@ export function HomeScreen() {
         if (!cancelled) {
           setFeedIsLocal(local.length > 0);
           setFeed(rows);
+          setServerProblem(null);
         }
       })
-      .catch(() => !cancelled && setFeed([]));
+      .catch((e) => {
+        if (cancelled) return;
+        setFeed([]);
+        const blocking = e instanceof ApiError && ["network", "tunnel_down", "api_key_required"].includes(e.code);
+        setServerProblem(blocking ? e.message : null);
+      });
     return () => {
       cancelled = true;
     };
-  }, [coords.latitude, coords.longitude]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [coords.latitude, coords.longitude, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (locationMode !== "gps") {
@@ -89,6 +98,19 @@ export function HomeScreen() {
         </Row>
 
         <Text style={styles.lead}>Le vrai prix, dans les magasins autour de toi.</Text>
+
+        {serverProblem && (
+          <View style={styles.serverProblem} accessibilityLiveRegion="polite">
+            <Ionicons name="cloud-offline-outline" size={20} color={colors.bad} />
+            <View style={{ flex: 1, gap: space.sm }}>
+              <Text style={[type.small, { color: colors.bad }]}>{serverProblem}</Text>
+              <Row>
+                <Button label="Réessayer" variant="secondary" compact onPress={() => setAttempt((n) => n + 1)} />
+                <Button label="Réglages du serveur" variant="ghost" compact onPress={() => setTab("me")} />
+              </Row>
+            </View>
+          </View>
+        )}
 
         {/* Action principale */}
         <Pressable
@@ -266,6 +288,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.promo,
     alignItems: "center",
     justifyContent: "center",
+  },
+  serverProblem: {
+    flexDirection: "row",
+    gap: space.sm,
+    marginBottom: space.lg,
+    padding: space.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.badSoft,
   },
   notice: {
     flexDirection: "row",
