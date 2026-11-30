@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models import PriceObservation, Product
+from app.services import currencies
 from app.services.osm import get_or_create_osm_store
 
 PROOF_BASE_URL = "https://prices.openfoodfacts.org/img/"
@@ -49,7 +50,8 @@ def parse_price_item(item: dict) -> tuple[dict, dict] | None:
     """Item Open Prices -> (magasin OSM, relevé) ou None s'il est inutilisable."""
     if item.get("type") not in (None, "PRODUCT") or item.get("price_per"):
         return None
-    if (item.get("currency") or "EUR") != "EUR" or item.get("duplicate_of"):
+    currency = currencies.valid_currency(item.get("currency") or "EUR")
+    if not currency or item.get("duplicate_of"):
         return None
     loc = item.get("location") or {}
     if loc.get("type") not in (None, "OSM") or not loc.get("osm_id"):
@@ -73,6 +75,7 @@ def parse_price_item(item: dict) -> tuple[dict, dict] | None:
         "longitude": float(loc["osm_lon"]),
         "shop_type": loc.get("osm_tag_value"),
         "source": "open_prices",
+        "country": currencies.valid_country(loc.get("osm_address_country_code")),
     }
 
     discounted = bool(item.get("price_is_discounted"))
@@ -82,6 +85,7 @@ def parse_price_item(item: dict) -> tuple[dict, dict] | None:
     proof = item.get("proof") or {}
     observation = {
         "price": Decimal(str(item["price"])).quantize(Decimal("0.01")),
+        "currency": currency,
         "is_promotion": discounted,
         "promotion_type": promo_type,
         "promotion_label": PROMOTION_LABELS.get(promo_type) if promo_type else None,

@@ -85,6 +85,7 @@ def location_from_row(row: dict, prefix: str = "") -> dict | None:
         "osm_brand": get("osm_brand"),
         "osm_address_city": get("osm_address_city"),
         "osm_address_postcode": get("osm_address_postcode"),
+        "osm_address_country_code": get("osm_address_country_code"),
         "osm_tag_value": get("osm_tag_value"),
     }
 

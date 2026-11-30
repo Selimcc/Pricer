@@ -5,11 +5,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.i18n import number, tr
 from app.db import get_db
 from app.models import ObservationVote, PriceObservation, Product, Store
 from app.routers.deps import api_error, read_image, require_product, store_public_photo
 from app.schemas import ObservationCreate, VoteCreate
-from app.services import geo, pricing, ratelimit
+from app.services import currencies, geo, pricing, ratelimit
 from app.services.providers.open_prices import PROMOTION_LABELS
 from app.services.scoring import confidence_for, haversine_km
 
@@ -61,7 +62,9 @@ def recent_observations(
             "chain": store.chain,
             "city": store.city,
             "price": float(obs.price),
+            "currency": obs.currency,
             "promotion": obs.promotion_label if obs.is_promotion else None,
+            "promotion_type": obs.promotion_type if obs.is_promotion else None,
             "observed_at": obs.observed_at,
             "source": obs.source,
             "distance_km": distances.get(store.id),
@@ -87,8 +90,8 @@ def observed_time(value: datetime | None) -> datetime:
     if value < now - timedelta(hours=settings.offline_max_age_hours):
         raise api_error(
             400, "too_old",
-            f"Relevé fait il y a plus de {settings.offline_max_age_hours // 24} jours : il n'est pas publié, "
-            "le prix a pu changer depuis.",
+            "Relevé fait il y a plus de {days} jours : il n'est pas publié, le prix a pu changer depuis.",
+            days=settings.offline_max_age_hours // 24,
         )
     return min(value, now)
 
@@ -108,7 +111,7 @@ def create_observation(payload: ObservationCreate, db: Session = Depends(get_db)
         if known:
             return {"id": known.id, "status": "duplicate", "gps_verified": known.gps_verified,
                     "gps_distance_m": known.gps_distance_m, "flagged": known.flagged,
-                    "message": "Ce relevé était déjà enregistré."}
+                    "message": tr("Ce relevé était déjà enregistré.")}
     observed_at = observed_time(payload.observed_at)
 
     if not ratelimit.observations_allowed(db, payload.user_id, settings.max_contributions_per_hour):
@@ -122,8 +125,8 @@ def create_observation(payload: ObservationCreate, db: Session = Depends(get_db)
         distance_m = round(distance_km * 1000)
         if distance_km > settings.gps_max_distance_km:
             raise api_error(
-                400, "too_far",
-                f"Tu es à {distance_km:.1f} km de ce magasin. Un relevé doit être fait sur place.",
+                400, "too_far", "Tu es à {km} km de ce magasin. Un relevé doit être fait sur place.",
+                km=number(distance_km, 1),
             )
         gps_verified = distance_m <= settings.gps_verified_radius_m
 
@@ -134,17 +137,20 @@ def create_observation(payload: ObservationCreate, db: Session = Depends(get_db)
         raise api_error(400, "regular_price_too_low",
                         "Le prix sans la promo doit être plus élevé que le prix affiché.")
 
+    # Monnaie du pays du magasin : un relevé à Genève est en francs suisses.
+    currency = currencies.for_store(store)
+
     # Prix anormal par rapport à ce qu'on connaît : accepté mais signalé. Un produit à date courte
     # peut légitimement coûter 70 % de moins.
     flagged = False
-    med, count = pricing.recent_median(db, product.id)
+    med, count = pricing.recent_median(db, product.id, currency)
     low = 0.1 if promo_type == pricing.CLEARANCE else 0.4
     if med and count >= 3 and not (low * med <= float(payload.price) <= 2.5 * med):
         flagged = True
     label = (payload.promotion_label or PROMOTION_LABELS.get(promo_type or "", "")) if payload.is_promotion else None
 
     values = dict(
-        price=payload.price, is_promotion=payload.is_promotion, promotion_type=promo_type,
+        price=payload.price, currency=currency, is_promotion=payload.is_promotion, promotion_type=promo_type,
         promotion_label=label or None,
         regular_price=payload.regular_price if payload.is_promotion else None,
         latitude=payload.latitude, longitude=payload.longitude,
@@ -175,16 +181,17 @@ def create_observation(payload: ObservationCreate, db: Session = Depends(get_db)
     db.commit()
     db.refresh(obs)
 
-    message = "Merci ! Ton prix est en ligne."
+    message = tr("Merci ! Ton prix est en ligne.")
     if flagged:
-        message = "Prix enregistré, mais il est très différent des autres relevés : il sera vérifié par la communauté."
+        message = tr("Prix enregistré, mais il est très différent des autres relevés : il sera vérifié par la communauté.")
     elif promo_type == pricing.CLEARANCE:
-        message = (f"Merci ! Ton bon plan anti-gaspi est visible autour de toi pendant {settings.deals_max_age_hours} h."
-                   if gps_verified else "Bon plan publié. Une photo de l'étiquette aide les autres à y croire.")
+        message = (tr("Merci ! Ton bon plan anti-gaspi est visible autour de toi pendant {hours} h.",
+                      hours=settings.deals_max_age_hours)
+                   if gps_verified else tr("Bon plan publié. Une photo de l'étiquette aide les autres à y croire."))
     elif not gps_verified:
-        message = "Prix enregistré. Ajoute une photo de l'étiquette pour qu'il soit plus fiable."
-    return {"id": obs.id, "status": status, "gps_verified": gps_verified, "gps_distance_m": distance_m,
-            "flagged": flagged, "message": message}
+        message = tr("Prix enregistré. Ajoute une photo de l'étiquette pour qu'il soit plus fiable.")
+    return {"id": obs.id, "status": status, "currency": currency, "gps_verified": gps_verified,
+            "gps_distance_m": distance_m, "flagged": flagged, "message": message}
 
 
 @router.post("/{observation_id}/proof")

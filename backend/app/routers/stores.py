@@ -8,7 +8,7 @@ from app.core.config import settings
 from app.db import get_db
 from app.models import PriceObservation, Product, Store
 from app.routers.deps import api_error
-from app.services import geo, osm, pricing
+from app.services import currencies, geo, osm, pricing
 
 router = APIRouter(prefix="/stores", tags=["Magasins"])
 
@@ -26,6 +26,8 @@ def store_out(store: Store, distance_km: float | None = None, price_count: int |
         "longitude": store.longitude,
         "shop_type": store.shop_type,
         "source": store.source,
+        "country": store.country,
+        "currency": currencies.for_store(store),
         "distance_km": distance_km,
         "price_count": price_count,
         "last_price_at": last_price_at,
@@ -79,7 +81,7 @@ def store_detail(store_id: int, latitude: float | None = None, longitude: float 
         .limit(50)
     ).all()
     products = db.scalars(select(Product).where(Product.id.in_(product_ids))).all() if product_ids else []
-    rows = pricing.current_prices(db, list(products), [(store, distance)])
+    rows = pricing.current_prices(db, list(products), [(store, distance)], currency=currencies.for_store(store))
     product_by_id = {p.id: p for p in products}
     prices = sorted(
         ({**row, "product": {"ean": product_by_id[pid].ean, "name": product_by_id[pid].name,

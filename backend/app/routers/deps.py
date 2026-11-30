@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.i18n import tr
 from app.models import Product
 from app.schemas.schemas import USER_ID_PATTERN
 from app.services import catalog, storage
@@ -13,9 +14,10 @@ from app.services.ean import normalize_ean
 _USER_RE = re.compile(USER_ID_PATTERN)
 
 
-def api_error(status: int, code: str, message: str) -> HTTPException:
-    """Erreurs avec un `code` stable (pour l'app) et un message lisible (pour l'humain)."""
-    return HTTPException(status_code=status, detail={"code": code, "message": message})
+def api_error(status: int, code: str, message: str, **params) -> HTTPException:
+    """Erreurs avec un `code` stable (pour l'app) et un message lisible (pour l'humain), dans la
+    langue de l'app : `message` est la phrase française, avec ses valeurs à part ({km}, {days}…)."""
+    return HTTPException(status_code=status, detail={"code": code, "message": tr(message, **params)})
 
 
 async def read_image(file: UploadFile) -> bytes:
@@ -25,7 +27,7 @@ async def read_image(file: UploadFile) -> bytes:
     limit = settings.upload_limit_bytes
     data = await file.read(limit + 1)
     if len(data) > limit:
-        raise api_error(413, "image_too_large", f"Photo trop lourde (max {limit // (1024 * 1024)} Mo).")
+        raise api_error(413, "image_too_large", "Photo trop lourde (max {mb} Mo).", mb=limit // (1024 * 1024))
     return data
 
 

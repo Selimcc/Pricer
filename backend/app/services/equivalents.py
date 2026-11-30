@@ -26,7 +26,7 @@ def equivalents_of(db: Session, product_ids: list[int]) -> dict[int, list[tuple[
 
 
 def with_substitutes(db: Session, products: list[Product], stores: list[tuple[Store, float | None]],
-                     rows: dict[tuple[int, int], dict]) -> dict[tuple[int, int], dict]:
+                     rows: dict[tuple[int, int], dict], currency: str | None = None) -> dict[tuple[int, int], dict]:
     """Complète les prix : là où un produit n'a pas de prix, le moins cher de ses équivalents.
 
     La ligne ajoutée porte `substitute` (le produit pris à la place).
@@ -35,7 +35,7 @@ def with_substitutes(db: Session, products: list[Product], stores: list[tuple[St
     members = {m.id: m for options in equiv.values() for m, _ in options}
     if not members:
         return rows
-    member_rows = pricing.current_prices(db, list(members.values()), stores)
+    member_rows = pricing.current_prices(db, list(members.values()), stores, currency=currency)
     result = dict(rows)
     for p in products:
         for store, _ in stores:
@@ -50,12 +50,13 @@ def with_substitutes(db: Session, products: list[Product], stores: list[tuple[St
     return result
 
 
-def best_equivalent_prices(db: Session, product: Product, stores: list[tuple[Store, float | None]]) -> list[dict]:
+def best_equivalent_prices(db: Session, product: Product, stores: list[tuple[Store, float | None]],
+                           currency: str | None = None) -> list[dict]:
     """Pour la fiche produit : le meilleur prix de chaque équivalent autour de l'utilisateur."""
     options = equivalents_of(db, [product.id]).get(product.id, [])
     if not options:
         return []
-    rows = pricing.current_prices(db, [m for m, _ in options], stores)
+    rows = pricing.current_prices(db, [m for m, _ in options], stores, currency=currency)
     out = []
     for m, group in options:
         priced = [r for (pid, _), r in rows.items() if pid == m.id]
@@ -66,8 +67,9 @@ def best_equivalent_prices(db: Session, product: Product, stores: list[tuple[Sto
             "group": group,
             "product": {"ean": m.ean, "name": m.name, "brand": m.brand, "quantity": m.quantity,
                         "image_url": m.image_url},
-            "price": best["price"], "unit_price": best.get("unit_price"),
-            "unit_price_label": best.get("unit_price_label"), "chain": best["chain"],
+            "price": best["price"], "currency": best["currency"], "unit_price": best.get("unit_price"),
+            "unit_price_unit": best.get("unit_price_unit"), "unit_price_label": best.get("unit_price_label"),
+            "chain": best["chain"], "source": best["source"],
             "store_name": best["store_name"], "distance_km": best["distance_km"],
             "source_label": best["source_label"], "observed_at": best["observed_at"],
         })

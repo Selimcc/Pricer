@@ -50,11 +50,11 @@ class ProductCreate(BaseModel):
 class ObservationCreate(BaseModel):
     ean: str
     store_id: int
-    price: Decimal = Field(gt=Decimal("0.04"), lt=Decimal("1000"), decimal_places=2)
+    price: Decimal = Field(gt=Decimal("0"), lt=Decimal("10000000"), decimal_places=2)
     is_promotion: bool = False
     promotion_type: PromotionType | None = None
     promotion_label: str | None = Field(default=None, max_length=255)
-    regular_price: Decimal | None = Field(default=None, gt=0, lt=Decimal("1000"), decimal_places=2)
+    regular_price: Decimal | None = Field(default=None, gt=0, lt=Decimal("10000000"), decimal_places=2)
     user_id: str = Field(default="demo-user", pattern=USER_ID_PATTERN)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
