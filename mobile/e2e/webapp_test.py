@@ -1,11 +1,12 @@
 """Tests de bout en bout de la version web de Pricer, sur le build de production (service worker compris).
 
-L'API en ligne et le géocodeur de l'IGN sont simulés ; la caméra est une fausse caméra Chrome qui
-filme un code-barres. Couvre : premier lancement et clé d'accès, scan (ZXing en WebAssembly),
+L'API en ligne et les géocodeurs (IGN, Photon) sont simulés ; la caméra est une fausse caméra Chrome
+qui filme un code-barres. Couvre : premier lancement et clé d'accès, scan (ZXing en WebAssembly),
 photo du téléphone (réduite, redressée, sans métadonnées), bouton retour, relevé hors ligne puis
 envoyé au retour du réseau, démarrage sans réseau, rapport d'erreur, onglets, mise à jour,
 anti-gaspi (liste, photo de l'étiquette, votes, signalement, fiche magasin, fiabilité),
-localisation refusée et choix de la ville, grand écran, iPhone (Safari 26).
+localisation refusée et choix de la ville, téléphone en anglais (et changement de langue),
+Genève (ville hors de France, prix en francs suisses), grand écran, iPhone (Safari 26).
 
     cd mobile && npm run build:web
     pip install -r e2e/requirements.txt && python -m playwright install chromium
@@ -51,6 +52,7 @@ KEY = "cle-de-test-e2e"
 EAN = "3017620422003"
 HERE = {"latitude": 48.9469, "longitude": 2.1456}  # Maisons-Laffitte
 POISSY = {"latitude": 48.9289, "longitude": 2.0457}
+GENEVA = {"latitude": 46.2018, "longitude": 6.1466}
 IPHONE_UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 "
              "(KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1")
 CORS = {"access-control-allow-origin": "*", "access-control-allow-headers": "*",
@@ -60,7 +62,8 @@ PRODUCT = {"id": 1, "ean": EAN, "name": "Nutella", "brand": "Ferrero", "quantity
            "source": "off", "family": "Alimentation", "needs_photo": True}
 ROW = {"observation_id": 9, "store_id": 3, "store_name": "Carrefour City", "chain": "Carrefour City",
        "store_city": "Maisons-Laffitte", "store_latitude": 48.947, "store_longitude": 2.146, "distance_km": 0.3,
-       "price": 3.49, "unit_price": 8.73, "unit_price_label": "€/kg", "regular_price": None, "is_promotion": False,
+       "price": 3.49, "currency": "EUR", "unit_price": 8.73, "unit_price_unit": "kg", "unit_price_label": "€/kg",
+       "regular_price": None, "is_promotion": False,
        "promotion_type": None, "promotion_label": None, "observed_at": "2026-11-20T12:00:00+00:00",
        "freshness": 80, "freshness_label": "Il y a 10 jours", "confidence": 70, "confidence_level": "medium",
        "community": 50, "confirmations": 1, "rejections": 0, "confirmation_score": 1, "gps_verified": True,
@@ -68,9 +71,19 @@ ROW = {"observation_id": 9, "store_id": 3, "store_name": "Carrefour City", "chai
        "is_mine": False, "my_vote": None, "rank": 1, "savings_vs_best": 0}
 STORES = [
     {"id": 3, "chain": "Carrefour City", "name": "Carrefour City", "city": "Maisons-Laffitte",
-     "latitude": 48.947, "longitude": 2.146, "distance_km": 0.08},
+     "latitude": 48.947, "longitude": 2.146, "distance_km": 0.08, "country": "FR", "currency": "EUR"},
     {"id": 4, "chain": "Lidl", "name": "Lidl", "city": "Maisons-Laffitte",
-     "latitude": 48.951, "longitude": 2.152, "distance_km": 0.7},
+     "latitude": 48.951, "longitude": 2.152, "distance_km": 0.7, "country": "FR", "currency": "EUR"},
+]
+# Genève : magasins suisses, prix en francs suisses
+GENEVA_ROW = {**ROW, "observation_id": 19, "store_id": 13, "store_name": "Migros Plainpalais", "chain": "Migros",
+              "store_city": "Genève", "store_latitude": 46.198, "store_longitude": 6.142, "price": 5.9, "currency": "CHF",
+              "unit_price": 14.75, "unit_price_label": "CHF/kg"}
+GENEVA_STORES = [
+    {"id": 13, "chain": "Migros", "name": "Migros Plainpalais", "city": "Genève", "latitude": 46.198,
+     "longitude": 6.142, "distance_km": 0.05, "country": "CH", "currency": "CHF"},
+    {"id": 14, "chain": "Coop", "name": "Coop Rive", "city": "Genève", "latitude": 46.203,
+     "longitude": 6.151, "distance_km": 0.6, "country": "CH", "currency": "CHF"},
 ]
 def deal(id, ean, product, chain, store_id, price, regular, minutes_ago, confirmations, contributor, **kw):
     seen = (datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)).isoformat()
@@ -78,7 +91,8 @@ def deal(id, ean, product, chain, store_id, price, regular, minutes_ago, confirm
     return {"id": id, "ean": ean, "product": product, "brand": None, "quantity": None, "image_url": None,
             "store_id": store_id, "chain": chain, "store_name": chain, "store_city": "Maisons-Laffitte",
             "store_latitude": 48.947, "store_longitude": 2.146, "distance_km": 0.3, "price": price,
-            "regular_price": regular, "discount_percent": round((1 - price / regular) * 100) if regular else None,
+            "currency": "EUR", "regular_price": regular,
+            "discount_percent": round((1 - price / regular) * 100) if regular else None,
             "observed_at": seen, "last_confirmed_at": seen, "expires_at": expires, "confirmations": confirmations,
             "my_vote": None, "is_mine": False, "has_proof": False, "proof_image_url": None, "gps_verified": False,
             "source": "community", "source_label": "Communauté", "contributor": contributor, **kw}
@@ -97,7 +111,7 @@ def sample_deals():
 
 
 RECENT = [{"id": 9, "ean": EAN, "product": "Nutella", "brand": "Ferrero", "image_url": None, "store": "Carrefour City",
-           "chain": "Carrefour City", "city": "Maisons-Laffitte", "price": 3.49, "promotion": None,
+           "chain": "Carrefour City", "city": "Maisons-Laffitte", "price": 3.49, "currency": "EUR", "promotion": None,
            "observed_at": "2026-11-20T12:00:00+00:00", "source": "community", "distance_km": 0.3,
            "confidence_level": "medium"}]
 
@@ -147,8 +161,10 @@ def parse_multipart(body: bytes, content_type: str) -> dict:
 
 
 class Api:
-    def __init__(self, deals: bool = False):
+    def __init__(self, deals: bool = False, geneva: bool = False):
         self.calls: list[str] = []
+        self.languages: list[str] = []  # en-tête Accept-Language de chaque appel
+        self.geneva = geneva
         self.offline = False
         self.observations: list[dict] = []
         self.errors: list[dict] = []
@@ -167,6 +183,7 @@ class Api:
             await route.abort("internetdisconnected")
             return
         self.calls.append(f"{request.method} {path}")
+        self.languages.append(request.headers.get("accept-language", ""))
         if not path.startswith("/health") and request.headers.get("x-pricer-key") != KEY:
             await self.reply(route, 401, {"detail": {"code": "api_key_required", "message": "Clé d'accès manquante ou invalide."}})
             return
@@ -187,12 +204,15 @@ class Api:
         if path.startswith("/observations/recent"):
             return 200, RECENT if "latitude=" in path else []
         if path.startswith(f"/products/{EAN}/comparison"):
-            return 200, {"product": self.product, "results": [ROW], "best_price": 3.49, "store_count": 1,
-                         "potential_savings": 0, "nearest_store_id": 3, "price_stats": None, "deal": None,
-                         "sources": {"community": 1}, "area": {"radius_km": 10, "stores_in_area": 12, "osm_import": "cached"},
+            row, currency = (GENEVA_ROW, "CHF") if self.near_geneva(path) else (ROW, "EUR")
+            return 200, {"product": self.product, "currency": currency, "results": [row], "best_price": row["price"],
+                         "store_count": 1, "potential_savings": 0, "nearest_store_id": row["store_id"], "price_stats": None,
+                         "deal": None, "sources": {"community": 1},
+                         "area": {"radius_km": 10, "stores_in_area": 12, "osm_import": "cached"},
                          "equivalents": [], "fallback": None}
         if path.startswith(f"/products/{EAN}/history"):
-            return 200, {"product": self.product, "stats": None, "points": []}
+            return 200, {"product": self.product, "currency": "CHF" if "currency=CHF" in path else "EUR", "stats": None,
+                         "points": []}
         if path.startswith(f"/products/{EAN}/image") and method == "POST":
             parts = parse_multipart(request.post_data_buffer or b"", request.headers.get("content-type", ""))
             file = parts.get("file", {})
@@ -203,7 +223,7 @@ class Api:
         if path.startswith(f"/products/{EAN}"):
             return 200, self.product
         if path.startswith("/stores/nearby"):
-            return 200, STORES
+            return 200, GENEVA_STORES if self.near_geneva(path) else STORES
         store_page = re.match(r"^/stores/(\d+)", path)
         if store_page:
             store = next((s for s in STORES if s["id"] == int(store_page.group(1))), None)
@@ -233,7 +253,9 @@ class Api:
             body = json.loads(request.post_data or "{}")
             self.observations.append({**body, "_received_at": datetime.now(timezone.utc).isoformat()})
             clearance = body.get("promotion_type") == "clearance"
-            return 200, {"id": 100 + len(self.observations), "status": "created", "gps_verified": True,
+            store = next((s for s in STORES + GENEVA_STORES if s["id"] == body.get("store_id")), STORES[0])
+            return 200, {"id": 100 + len(self.observations), "status": "created", "currency": store["currency"],
+                         "gps_verified": True,
                          "gps_distance_m": 12, "flagged": False,
                          "message": ("Merci ! Ton bon plan anti-gaspi est visible autour de toi pendant 48 h." if clearance
                                      else "Merci ! Ton prix est en ligne.")}
@@ -248,8 +270,14 @@ class Api:
                          "photos_added": len(self.uploads), "score": 12, "recent": [],
                          "reliability": {"level": "regular", "label": "2 relevés confirmés", "confirmed": 2, "disputed": 0,
                                          "observations": 5},
-                         "level": {"name": "Curieux", "next_name": "Éclaireur", "next_at": 50, "progress": 0.24}}
+                         "level": {"key": "scout", "name": "Éclaireur", "next_key": "pillar",
+                                   "next_name": "Pilier du quartier", "next_at": 15, "progress": 0.75}}
         return 404, {"detail": "Not Found"}
+
+    def near_geneva(self, path: str) -> bool:
+        """Recherche autour de Genève (ville choisie) : magasins suisses."""
+        lat = re.search(r"[?&]latitude=([\d.\-]+)", path)
+        return self.geneva and lat is not None and abs(float(lat.group(1)) - GENEVA["latitude"]) < 0.2
 
 
 async def geocoder(route):
@@ -258,7 +286,37 @@ async def geocoder(route):
         body = {"features": [{"properties": {"city": "Maisons-Laffitte", "postcode": "78600"}}]}
     elif "q=pois" in url.lower():
         body = {"features": [{"geometry": {"coordinates": [POISSY["longitude"], POISSY["latitude"]]},
-                              "properties": {"name": "Poissy", "postcode": "78300", "context": "78, Yvelines, Île-de-France"}}]}
+                              "properties": {"name": "Poissy", "postcode": "78300", "context": "78, Yvelines, Île-de-France",
+                                             "score": 0.93}}]}
+    else:
+        body = {"features": []}
+    await route.fulfill(status=200, content_type="application/json", headers=CORS, body=json.dumps(body))
+
+
+photon_calls: list[str] = []
+
+
+async def photon(route):
+    """Géocodeur Photon (OpenStreetMap, monde entier), dans la langue demandée par l'app."""
+    url = route.request.url
+    photon_calls.append(url)
+    english = "lang=en" in url
+    if "/reverse" in url:
+        body = {"features": [{"properties": {"name": "Maisons-Laffitte", "type": "city", "countrycode": "FR"}}]}
+    elif "q=gen" in url.lower():
+        body = {"features": [
+            {"geometry": {"coordinates": [GENEVA["longitude"], GENEVA["latitude"]]},
+             "properties": {"name": "Geneva" if english else "Genève", "osm_value": "city", "type": "city",
+                            "state": "Geneva" if english else "Genève", "country": "Switzerland" if english else "Suisse",
+                            "countrycode": "CH"}},
+            {"geometry": {"coordinates": [-76.98, 42.87]},
+             "properties": {"name": "Geneva", "osm_value": "town", "type": "city", "state": "New York",
+                            "country": "United States" if english else "États-Unis", "countrycode": "US"}},
+        ]}
+    elif "q=pois" in url.lower():
+        body = {"features": [{"geometry": {"coordinates": [POISSY["longitude"], POISSY["latitude"]]},
+                              "properties": {"name": "Poissy", "osm_value": "town", "type": "city", "postcode": "78300",
+                                             "state": "Île-de-France", "country": "France", "countrycode": "FR"}}]}
     else:
         body = {"features": []}
     await route.fulfill(status=200, content_type="application/json", headers=CORS, body=json.dumps(body))
@@ -294,6 +352,7 @@ async def new_context(browser, api, **overrides):
     context = await browser.new_context(**options)
     await context.route(f"{API}/**", api.handle)
     await context.route("https://data.geopf.fr/**", geocoder)
+    await context.route("https://photon.komoot.io/**", photon)
     await context.route("https://images.example.org/**", images)
     await context.route("https://fastly.jsdelivr.net/**", lambda r: r.abort())
     return context
@@ -433,7 +492,7 @@ async def journey(browser, photo: Path):
     # 7. Relevé sans réseau : gardé, puis envoyé tout seul au retour du réseau
     await page.get_by_text("Relever un prix").first.click()
     check("relevé : magasins proposés", await visible(page, "Lidl"))
-    await page.get_by_label("Prix affiché en euros").fill("3,29")
+    await page.get_by_label("Prix affiché (EUR)").fill("3,29")
     await page.wait_for_timeout(500)
     await shot(page, "08-releve")
     await set_offline(context, api, True)
@@ -516,6 +575,8 @@ async def journey(browser, photo: Path):
     finally:
         sw.write_text(original)
 
+    check("langue : l'app demande des messages en français", api.languages and set(api.languages) == {"fr"},
+          str(sorted(set(api.languages))))
     check("parcours : aucune erreur dans la console", not errors, " | ".join(errors[:5]))
     await context.close()
 
@@ -563,7 +624,7 @@ async def anti_gaspi(browser):
     check("signaler : scanner en mode date courte", await visible(page, "Scanne le produit à date courte"))
     check("signaler : code lu, feuille ouverte", await visible(page, "Bon plan anti-gaspi", 25000))
     check("signaler : magasins proposés", await visible(page, "Lidl"))
-    await page.get_by_label("Prix affiché en euros").fill("1,75")
+    await page.get_by_label("Prix affiché (EUR)").fill("1,75")
     await page.get_by_label("Prix sans la promo").fill("1,20")
     check("signaler : prix barré trop bas refusé", await visible(page, "doit être plus élevé que le prix affiché"))
     await page.get_by_label("Prix sans la promo").fill("3,49")
@@ -614,7 +675,7 @@ async def location_denied(browser):
     check("refus : pas de prix d'un autre endroit présentés comme proches", not await visible(page, "Prix relevés autour", 300))
     await page.wait_for_timeout(500)
     await shot(page, "21-choix-ville")
-    await page.get_by_label("Poissy 78300").click()
+    await page.get_by_label(re.compile("^Poissy, 78300")).click()
     check("ville : choisie", await visible(page, "Prix autour de Poissy."))
     poissy = f"latitude={POISSY['latitude']:.5f}"
     check("ville : prix cherchés autour de Poissy", await until(lambda: any(poissy in c for c in api.calls), 10), " ; ".join(api.calls[-4:]))
@@ -623,6 +684,113 @@ async def location_denied(browser):
     check("ville : prix présentés autour de la ville", await visible(page, "Prix relevés autour de Poissy", 10000))
     await shot(page, "22-poissy")
     check("refus : aucune erreur dans la console", not errors, " | ".join(errors[:5]))
+    await context.close()
+
+
+async def english(browser):
+    """Téléphone réglé en anglais : toute l'app en anglais, prix au format anglais, langue modifiable."""
+    print("\nTéléphone en anglais")
+    api, errors = Api(), []
+    context = await new_context(browser, api, locale="en-GB", timezone_id="Europe/London")
+    page = await context.new_page()
+    watch(page, errors)
+    await page.goto(SITE + "/")
+    check("anglais : accueil en anglais", await visible(page, "Your access key", 30000))
+    check("anglais : langue de la page", await page.evaluate("document.documentElement.lang") == "en")
+    await page.get_by_label("Access key").fill("wrong-key")
+    await page.get_by_text("Continue").click()
+    check("anglais : mauvaise clé expliquée", await visible(page, "This key isn't right"))
+    await page.get_by_label("Access key").fill(KEY)
+    await page.get_by_text("Continue").click()
+    check("anglais : écran d'accueil", await visible(page, "and see where it's cheapest", 15000))
+    check("anglais : prix autour de toi", await visible(page, "Prices reported near you", 10000))
+    check("anglais : prix au format anglais (€3.49)", await labelled(page, "€3.49"))
+    await shot(page, "60-anglais-accueil")
+
+    box = page.get_by_label("Barcode")
+    await box.fill(EAN)
+    await box.press("Enter")
+    check("anglais : fiche produit", await visible(page, "Report a price", 15000))
+    check("anglais : meilleur prix", await visible(page, "Only known price near you"))
+    check("anglais : prix au kilo", await visible(page, "€8.73/kg"))
+    check("anglais : rayon traduit", await page.get_by_text("Food", exact=True).count() > 0)
+    await page.wait_for_timeout(500)
+    await shot(page, "61-anglais-fiche")
+    await page.get_by_text("Report a price").first.click()
+    check("anglais : feuille de relevé", await visible(page, "In which store?"))
+    check("anglais : prix dans la monnaie du magasin", await labelled(page, "Price on the shelf (EUR)"))
+    await page.go_back()
+    await page.go_back()
+
+    await page.get_by_role("tab", name="Me", exact=True).click()
+    check("anglais : réglage de la langue", await visible(page, "Language", 10000))
+    check("anglais : niveau traduit", await visible(page, "Scout") and await visible(page, "to become Neighbourhood pillar"))
+    await shot(page, "62-anglais-profil")
+    before = len(api.languages)
+    await page.get_by_text("Français").click()
+    check("langue : passée en français", await visible(page, "Langue", 10000) and await visible(page, "Réglages"))
+    check("langue : onglets en français", await page.get_by_role("tab", name="Moi", exact=True).count() == 1)
+    check("langue : page en français", await page.evaluate("document.documentElement.lang") == "fr")
+    check("langue : messages du serveur en français", await until(lambda: "fr" in api.languages[before:], 8))
+    await page.reload()
+    check("langue : choix gardé", await visible(page, "et voir où il est le moins cher", 15000))
+    await page.get_by_role("tab", name="Moi", exact=True).click()
+    await page.get_by_text("Comme le téléphone").click()
+    check("langue : retour à celle du téléphone", await visible(page, "Settings", 10000))
+    check("anglais : l'app demande des messages en anglais", "en" in api.languages and api.languages[0] == "en",
+          str(sorted(set(api.languages))))
+    check("anglais : aucune erreur dans la console", not errors, " | ".join(errors[:5]))
+    await context.close()
+
+
+async def geneva(browser):
+    """Ville hors de France : recherche mondiale (Photon), magasins suisses, prix en francs suisses."""
+    print("\nGenève (Suisse, francs suisses)")
+    api, errors = Api(geneva=True), []
+    photon_calls.clear()
+    context = await new_context(browser, api, permissions=["camera"], geolocation=None)
+    await context.add_init_script(f"localStorage.setItem('pricer.apiKey', {json.dumps(KEY)})")
+    page = await context.new_page()
+    watch(page, errors)
+    await page.goto(SITE + "/")
+    check("Genève : choix de la ville proposé", await visible(page, "Choisir ma ville", 20000))
+    await page.get_by_text("Choisir ma ville").click()
+    await page.get_by_label("Ville ou code postal").fill("genev")
+    check("Genève : ville trouvée hors de France", await visible(page, "Genève, Suisse"))
+    check("Genève : homonymes d'autres pays", await visible(page, "New York, États-Unis"))
+    check("Genève : recherche dans la langue de l'app", any("lang=fr" in u for u in photon_calls), " ; ".join(photon_calls[-2:]))
+    await page.wait_for_timeout(400)
+    await shot(page, "70-geneve-recherche")
+    await page.get_by_label(re.compile("^Genève, Genève, Suisse")).click()
+    check("Genève : ville choisie", await visible(page, "Prix autour de Genève."))
+    geneva_lat = f"latitude={GENEVA['latitude']:.5f}"
+    check("Genève : prix cherchés autour de Genève", await until(lambda: any(geneva_lat in c for c in api.calls), 10))
+    await gone(page, "Ou choisis une ville")  # la fenêtre est fermée (le focus revient à la page)
+
+    box = page.get_by_label("Code-barres")
+    await box.click()
+    await box.fill(EAN)
+    await box.press("Enter")
+    check("Genève : fiche produit", await visible(page, "Relever un prix", 15000))
+    check("Genève : prix en francs suisses", await labelled(page, re.compile(r"^5,90\s*CHF$")))
+    check("Genève : magasin suisse", await visible(page, "Migros"))
+    check("Genève : prix au kilo en francs", await visible(page, re.compile(r"14,75\s*CHF/kg")))
+    check("Genève : historique dans la même monnaie", await until(lambda: any("history" in c and "currency=CHF" in c for c in api.calls), 8))
+    await page.wait_for_timeout(500)
+    await shot(page, "71-geneve-fiche")
+    await page.get_by_text("Relever un prix").first.click()
+    check("Genève : magasins suisses proposés", await visible(page, "Coop"))
+    check("Genève : prix saisi en francs suisses", await labelled(page, "Prix affiché (CHF)"))
+    await page.get_by_label("Prix affiché (CHF)").fill("5,90")
+    await page.wait_for_timeout(300)
+    await shot(page, "72-geneve-releve")
+    await page.get_by_text("Publier le prix").click()
+    check("Genève : relevé envoyé", await until(lambda: bool(api.observations), 10))
+    if api.observations:
+        sent = api.observations[-1]
+        check("Genève : bon prix et magasin suisse", sent.get("price") == "5.90" and sent.get("store_id") == 13,
+              json.dumps(sent)[:200])
+    check("Genève : aucune erreur dans la console", not errors, " | ".join(errors[:5]))
     await context.close()
 
 
@@ -689,7 +857,7 @@ async def main():
                 **({"executable_path": chrome} if chrome else {"channel": "chromium"}),
                 args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
                       f"--use-file-for-fake-video-capture={video}"])
-            for scenario in (journey, anti_gaspi, location_denied, desktop, iphone):
+            for scenario in (journey, anti_gaspi, location_denied, english, geneva, desktop, iphone):
                 try:
                     await (scenario(browser, photo) if scenario is journey else scenario(browser))
                 except Exception as e:  # un scénario planté ne doit pas cacher les autres

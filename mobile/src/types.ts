@@ -29,8 +29,12 @@ export type PriceRow = {
   store_latitude: number;
   store_longitude: number;
   price: number;
+  /** Monnaie du prix (ISO 4217) : celle du magasin */
+  currency?: string;
   regular_price?: number | null;
   unit_price?: number | null;
+  /** kg, l ou unit : l'app écrit « €/kg » dans la langue choisie */
+  unit_price_unit?: "kg" | "l" | "unit" | null;
   unit_price_label?: string | null;
   is_promotion: boolean;
   promotion_type?: PromotionType | null;
@@ -57,6 +61,8 @@ export type PriceStats = { min: number; median: number; max: number; count: numb
 
 export type Comparison = {
   product: Product;
+  /** Monnaie de la zone : tous les prix de la comparaison sont dans cette monnaie */
+  currency?: string;
   results: PriceRow[];
   best_price: number | null;
   store_count: number;
@@ -69,18 +75,27 @@ export type Comparison = {
   /** Mêmes produits sous d'autres marques (même ligne de courses), avec leur meilleur prix autour. */
   equivalents?: Equivalent[];
   /** Rempli seulement quand aucun prix proche et récent n'existe : relevés plus loin / plus anciens. */
-  fallback: { radius_km: number; max_age_days: number; results: PriceRow[]; price_stats: PriceStats | null } | null;
+  fallback: {
+    radius_km: number;
+    max_age_days: number;
+    currency?: string;
+    results: PriceRow[];
+    price_stats: PriceStats | null;
+  } | null;
 };
 
 export type Equivalent = {
   group: string;
   product: Pick<Product, "ean" | "name" | "brand" | "quantity" | "image_url">;
   price: number;
+  currency?: string;
   unit_price?: number | null;
+  unit_price_unit?: "kg" | "l" | "unit" | null;
   unit_price_label?: string | null;
   chain: string;
   store_name: string;
   distance_km?: number | null;
+  source?: string;
   source_label: string;
   observed_at: string;
 };
@@ -96,6 +111,9 @@ export type Store = {
   longitude: number;
   shop_type?: string | null;
   source?: string;
+  /** Pays (ISO 3166-1, ex. « FR », « CH ») et monnaie des prix de ce magasin */
+  country?: string | null;
+  currency?: string;
   distance_km?: number | null;
   price_count?: number | null;
   last_price_at?: string | null;
@@ -133,6 +151,8 @@ export type BasketStore = {
 };
 
 export type BasketComparison = {
+  /** Monnaie des totaux (celle de la zone) */
+  currency?: string | null;
   stores: BasketStore[];
   total_items: number;
   priced_items: number;
@@ -166,6 +186,7 @@ export type Deal = {
   store_longitude: number;
   distance_km: number | null;
   price: number;
+  currency?: string;
   regular_price: number | null;
   discount_percent: number | null;
   observed_at: string;
@@ -193,7 +214,15 @@ export type Contributions = {
   products_added: number;
   photos_added: number;
   score: number;
-  level: { name: string; next_name: string | null; next_at: number | null; progress: number };
+  level: {
+    /** newcomer, scout, pillar, legend : l'app les nomme dans sa langue */
+    key?: string;
+    name: string;
+    next_key?: string | null;
+    next_name: string | null;
+    next_at: number | null;
+    progress: number;
+  };
   recent: {
     id: number;
     ean: string;
@@ -202,6 +231,7 @@ export type Contributions = {
     chain: string;
     store: string;
     price: number;
+    currency?: string;
     observed_at: string;
     is_promotion: boolean;
     has_proof: boolean;
@@ -213,6 +243,7 @@ export type Contributions = {
 export type ObservationResult = {
   id: number;
   status: "created" | "updated" | "duplicate";
+  currency?: string;
   gps_verified: boolean;
   gps_distance_m: number | null;
   flagged: boolean;
@@ -238,7 +269,9 @@ export type RecentObservation = {
   chain: string;
   city?: string | null;
   price: number;
+  currency?: string;
   promotion?: string | null;
+  promotion_type?: PromotionType | null;
   observed_at: string;
   source: string;
   distance_km?: number | null;
@@ -290,6 +323,8 @@ export type ReceiptSummary = {
 
 export type PriceHistory = {
   product: Product;
+  /** Monnaie de tous les points */
+  currency?: string;
   stats: PriceStats | null;
   points: { observed_at: string; price: number; is_promotion: boolean; chain: string; store_name: string; source: string }[];
 };

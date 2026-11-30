@@ -53,6 +53,8 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
       - run: npx tsc --noEmit
+      - name: Traduction anglaise complète
+        run: npm run check:i18n
       - name: Version web (export)
         run: npm run build:web
       - name: Version web (vérification du résultat)

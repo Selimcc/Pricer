@@ -14,6 +14,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-cont
 import { ErrorBoundary } from "./src/components/ErrorBoundary";
 import { API_URL } from "./src/config";
 import { installGlobalErrorHandlers } from "./src/errors";
+import { msg, t } from "./src/i18n";
 import { isWeb } from "./src/platform";
 import { CreateProductScreen } from "./src/screens/CreateProductScreen";
 import { DealsScreen } from "./src/screens/DealsScreen";
@@ -76,7 +77,7 @@ function WebFrame({ children }: { children: React.ReactNode }) {
 }
 
 function Root() {
-  const { ready, tab, stack, pop, access, apiKey, serverUrl } = useApp();
+  const { ready, tab, stack, pop, access, apiKey, serverUrl, language } = useApp();
 
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -101,9 +102,10 @@ function Root() {
   // l'affiche tout de suite plutôt qu'après la vérification (pas d'éclair de l'accueil), et
   // aussi hors ligne : sans clé, rien ne pourrait s'afficher.
   const needsKey = access === "key_required" || (access !== "ok" && !apiKey && serverUrl === API_URL);
+  // Changement de langue : tout l'écran est redessiné (les libellés sont lus à l'affichage)
   if (needsKey) {
     return (
-      <View style={styles.root}>
+      <View style={styles.root} key={language}>
         <WelcomeScreen />
         <ToastView />
       </View>
@@ -113,7 +115,7 @@ function Root() {
   const top = stack[stack.length - 1];
   const routeKey = top ? stack.length + JSON.stringify(top) : "";
   return (
-    <View style={styles.root}>
+    <View style={styles.root} key={language}>
       {top ? (
         <ErrorBoundary key={routeKey} onBack={pop}>
           <RouteView route={top} />
@@ -145,15 +147,15 @@ function Banners({ bottomInset }: { bottomInset?: boolean }) {
       {!online && (
         <View style={styles.offline} accessibilityLiveRegion="polite">
           <Ionicons name="cloud-offline-outline" size={16} color={colors.white} />
-          <Text style={styles.offlineText}>Hors ligne : tu vois les dernières données enregistrées.</Text>
+          <Text style={styles.offlineText}>{t("Hors ligne : tu vois les dernières données enregistrées.")}</Text>
         </View>
       )}
       {updateReady && (
         <View style={styles.update} accessibilityLiveRegion="polite">
           <Ionicons name="sparkles-outline" size={18} color={colors.promoInk} />
-          <Text style={styles.updateText}>Une nouvelle version de Pricer est prête.</Text>
+          <Text style={styles.updateText}>{t("Une nouvelle version de Pricer est prête.")}</Text>
           <Pressable onPress={applyUpdate} style={styles.updateButton} accessibilityRole="button">
-            <Text style={styles.updateButtonText}>Mettre à jour</Text>
+            <Text style={styles.updateButtonText}>{t("Mettre à jour")}</Text>
           </Pressable>
         </View>
       )}
@@ -194,10 +196,10 @@ function RouteView({ route }: { route: Route }) {
 type IconName = keyof typeof Ionicons.glyphMap;
 
 const TABS: { key: Tab; label: string; icon: IconName; active: IconName }[] = [
-  { key: "home", label: "Accueil", icon: "home-outline", active: "home" },
-  { key: "list", label: "Ma liste", icon: "cart-outline", active: "cart" },
-  { key: "stores", label: "Magasins", icon: "storefront-outline", active: "storefront" },
-  { key: "me", label: "Moi", icon: "person-outline", active: "person" },
+  { key: "home", label: msg("Accueil"), icon: "home-outline", active: "home" },
+  { key: "list", label: msg("Ma liste"), icon: "cart-outline", active: "cart" },
+  { key: "stores", label: msg("Magasins"), icon: "storefront-outline", active: "storefront" },
+  { key: "me", label: msg("Moi"), icon: "person-outline", active: "person" },
 ];
 
 function TabBar() {
@@ -205,35 +207,35 @@ function TabBar() {
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.tabBar, { paddingBottom: Math.max(insets.bottom, space.sm) }]}>
-      {TABS.slice(0, 2).map((t) => (
-        <TabButton key={t.key} t={t} selected={tab === t.key} onPress={() => setTab(t.key)} />
+      {TABS.slice(0, 2).map((item) => (
+        <TabButton key={item.key} tab={item} selected={tab === item.key} onPress={() => setTab(item.key)} />
       ))}
       <Pressable
         onPress={() => push({ name: "scanner", mode: "lookup" })}
         style={({ pressed }) => [styles.scanTab, pressed && { transform: [{ scale: 0.96 }] }]}
         accessibilityRole="button"
-        accessibilityLabel="Scanner un produit"
+        accessibilityLabel={t("Scanner un produit")}
       >
         <Ionicons name="scan" size={28} color={colors.ink} />
       </Pressable>
-      {TABS.slice(2).map((t) => (
-        <TabButton key={t.key} t={t} selected={tab === t.key} onPress={() => setTab(t.key)} />
+      {TABS.slice(2).map((item) => (
+        <TabButton key={item.key} tab={item} selected={tab === item.key} onPress={() => setTab(item.key)} />
       ))}
     </View>
   );
 }
 
-function TabButton({ t, selected, onPress }: { t: (typeof TABS)[number]; selected: boolean; onPress: () => void }) {
+function TabButton({ tab, selected, onPress }: { tab: (typeof TABS)[number]; selected: boolean; onPress: () => void }) {
   return (
     <Pressable
       onPress={onPress}
       style={styles.tab}
       accessibilityRole="tab"
       accessibilityState={{ selected }}
-      accessibilityLabel={t.label}
+      accessibilityLabel={t(tab.label)}
     >
-      <Ionicons name={selected ? t.active : t.icon} size={23} color={selected ? colors.ink : colors.muted} />
-      <Text style={[styles.tabText, selected && { color: colors.ink, fontFamily: fonts.semibold }]}>{t.label}</Text>
+      <Ionicons name={selected ? tab.active : tab.icon} size={23} color={selected ? colors.ink : colors.muted} />
+      <Text style={[styles.tabText, selected && { color: colors.ink, fontFamily: fonts.semibold }]}>{t(tab.label)}</Text>
     </Pressable>
   );
 }

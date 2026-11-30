@@ -8,7 +8,8 @@ import { DealRow } from "../components/DealCard";
 import { InstallHint } from "../components/InstallHint";
 import { PlacePicker } from "../components/PlacePicker";
 import { APP_NAME } from "../config";
-import { distance, isValidBarcode, relativeDate } from "../format";
+import { distance, isValidBarcode, promotionName, relativeDate } from "../format";
+import { t, tn } from "../i18n";
 import { useApp } from "../state";
 import { colors, fonts, radius, space, type } from "../theme";
 import type { Deal, RecentObservation } from "../types";
@@ -70,7 +71,7 @@ export function HomeScreen() {
   function searchCode() {
     const clean = code.replace(/\D/g, "");
     if (!isValidBarcode(clean)) {
-      setCodeError("Ce code ne correspond à aucun code-barres. Vérifie les chiffres (13 en général).");
+      setCodeError(t("Ce code ne correspond à aucun code-barres. Vérifie les chiffres (13 en général)."));
       return;
     }
     setCodeError(null);
@@ -79,7 +80,7 @@ export function HomeScreen() {
   }
 
   const locationText =
-    placeLabel ?? (locationMode === "gps" ? "Position trouvée" : locationMode === "pending" ? "Localisation…" : "Choisir une ville");
+    placeLabel ?? (locationMode === "gps" ? t("Position trouvée") : locationMode === "pending" ? t("Localisation…") : t("Choisir une ville"));
 
   async function sendPending() {
     setSending(true);
@@ -100,7 +101,7 @@ export function HomeScreen() {
             onPress={() => setPlacePicker(true)}
             style={styles.place}
             accessibilityRole="button"
-            accessibilityLabel={`Lieu des prix : ${locationText}. Changer`}
+            accessibilityLabel={t("Lieu des prix : {place}. Changer", { place: locationText })}
           >
             <Ionicons
               name={locationMode === "gps" ? "location" : locationMode === "manual" ? "business-outline" : "location-outline"}
@@ -113,7 +114,7 @@ export function HomeScreen() {
           </Pressable>
         </Row>
 
-        <Text style={styles.lead}>Le vrai prix, dans les magasins autour de toi.</Text>
+        <Text style={styles.lead}>{t("Le vrai prix, dans les magasins autour de toi.")}</Text>
 
         {locationMode === "denied" && (
           <View style={styles.ask}>
@@ -121,9 +122,9 @@ export function HomeScreen() {
               <Ionicons name="location-outline" size={22} color={colors.ink} />
             </View>
             <View style={{ flex: 1, gap: space.sm }}>
-              <Text style={type.bodyStrong}>Où fais-tu tes courses ?</Text>
-              <Text style={type.small}>Ta position n'est pas disponible. Choisis ta ville pour voir les magasins et les prix autour.</Text>
-              <Button label="Choisir ma ville" icon="search" compact onPress={() => setPlacePicker(true)} style={{ alignSelf: "flex-start" }} />
+              <Text style={type.bodyStrong}>{t("Où fais-tu tes courses ?")}</Text>
+              <Text style={type.small}>{t("Ta position n'est pas disponible. Choisis ta ville pour voir les magasins et les prix autour.")}</Text>
+              <Button label={t("Choisir ma ville")} icon="search" compact onPress={() => setPlacePicker(true)} style={{ alignSelf: "flex-start" }} />
             </View>
           </View>
         )}
@@ -134,12 +135,14 @@ export function HomeScreen() {
             <View style={{ flex: 1, gap: space.sm }}>
               <Text style={type.small}>
                 <Text style={{ fontFamily: fonts.semibold, color: colors.ink }}>
-                  {pendingCount} relevé{pendingCount > 1 ? "s" : ""} en attente d'envoi.
+                  {tn(pendingCount, "{n} relevé en attente d'envoi.", "{n} relevés en attente d'envoi.")}
                 </Text>{" "}
-                {online ? "Ils partent automatiquement." : "Ils partiront dès que le réseau revient."}
+                {online
+                  ? tn(pendingCount, "Il part automatiquement.", "Ils partent automatiquement.")
+                  : tn(pendingCount, "Il partira dès que le réseau revient.", "Ils partiront dès que le réseau revient.")}
               </Text>
               {online && (
-                <Button label="Envoyer maintenant" variant="secondary" compact loading={sending} onPress={sendPending} style={{ alignSelf: "flex-start" }} />
+                <Button label={t("Envoyer maintenant")} variant="secondary" compact loading={sending} onPress={sendPending} style={{ alignSelf: "flex-start" }} />
               )}
             </View>
           </View>
@@ -151,8 +154,8 @@ export function HomeScreen() {
             <View style={{ flex: 1, gap: space.sm }}>
               <Text style={[type.small, { color: colors.bad }]}>{serverProblem}</Text>
               <Row>
-                <Button label="Réessayer" variant="secondary" compact onPress={() => setAttempt((n) => n + 1)} />
-                <Button label="Réglages du serveur" variant="ghost" compact onPress={() => setTab("me")} />
+                <Button label={t("Réessayer")} variant="secondary" compact onPress={() => setAttempt((n) => n + 1)} />
+                <Button label={t("Réglages du serveur")} variant="ghost" compact onPress={() => setTab("me")} />
               </Row>
             </View>
           </View>
@@ -163,7 +166,7 @@ export function HomeScreen() {
           onPress={() => push({ name: "scanner", mode: "lookup" })}
           style={({ pressed }) => [styles.scan, pressed && { opacity: 0.92 }]}
           accessibilityRole="button"
-          accessibilityLabel="Scanner un produit"
+          accessibilityLabel={t("Scanner un produit")}
         >
           <View style={styles.barcode}>
             {[3, 1, 2, 1, 3, 2, 1, 1, 3, 1, 2, 2, 1, 3, 1].map((w, i) => (
@@ -171,8 +174,8 @@ export function HomeScreen() {
             ))}
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.scanTitle}>Scanner un produit</Text>
-            <Text style={styles.scanSub}>et voir où il est le moins cher</Text>
+            <Text style={styles.scanTitle}>{t("Scanner un produit")}</Text>
+            <Text style={styles.scanSub}>{t("et voir où il est le moins cher")}</Text>
           </View>
           <Ionicons name="arrow-forward" size={26} color={colors.promo} />
         </Pressable>
@@ -181,20 +184,20 @@ export function HomeScreen() {
         <View style={styles.codeRow}>
           <TextInput
             value={code}
-            onChangeText={(t) => {
-              setCode(t);
+            onChangeText={(value) => {
+              setCode(value);
               setCodeError(null);
             }}
-            placeholder="Ou tape le code-barres"
+            placeholder={t("Ou tape le code-barres")}
             placeholderTextColor={colors.muted}
             keyboardType="number-pad"
             returnKeyType="search"
             onSubmitEditing={searchCode}
             style={styles.codeInput}
             maxLength={14}
-            accessibilityLabel="Code-barres"
+            accessibilityLabel={t("Code-barres")}
           />
-          <Pressable onPress={searchCode} style={styles.codeGo} accessibilityRole="button" accessibilityLabel="Chercher ce code">
+          <Pressable onPress={searchCode} style={styles.codeGo} accessibilityRole="button" accessibilityLabel={t("Chercher ce code")}>
             <Ionicons name="search" size={20} color={colors.white} />
           </Pressable>
         </View>
@@ -207,8 +210,8 @@ export function HomeScreen() {
               <Ionicons name="receipt-outline" size={22} color={colors.ink} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={type.bodyStrong}>Scanner un ticket de caisse</Text>
-              <Text style={type.small}>Tous les prix de tes courses partagés en une photo.</Text>
+              <Text style={type.bodyStrong}>{t("Scanner un ticket de caisse")}</Text>
+              <Text style={type.small}>{t("Tous les prix de tes courses partagés en une photo.")}</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.muted} />
           </Pressable>
@@ -224,8 +227,8 @@ export function HomeScreen() {
             <Ionicons name="cart-outline" size={22} color={colors.ink} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={type.bodyStrong}>Avant de partir faire les courses</Text>
-            <Text style={type.small}>Mets tes produits dans ta liste, on te dit dans quel magasin aller.</Text>
+            <Text style={type.bodyStrong}>{t("Avant de partir faire les courses")}</Text>
+            <Text style={type.small}>{t("Mets tes produits dans ta liste, on te dit dans quel magasin aller.")}</Text>
           </View>
           <Ionicons name="chevron-forward" size={20} color={colors.muted} />
         </Pressable>
@@ -234,7 +237,7 @@ export function HomeScreen() {
           <Pressable onPress={() => setTab("me")} style={styles.notice} accessibilityRole="button">
             <Ionicons name="information-circle-outline" size={20} color={colors.inkSoft} />
             <Text style={[type.small, { flex: 1, color: colors.inkSoft }]}>
-              Position de démo active : les prix sont calculés autour de Paris centre. Désactivable dans l'onglet Moi.
+              {t("Position de démo active : les prix sont calculés autour de Paris centre. Désactivable dans l'onglet Moi.")}
             </Text>
           </Pressable>
         )}
@@ -247,11 +250,11 @@ export function HomeScreen() {
           <SectionTitle
             right={
               <Pressable onPress={() => push({ name: "deals" })} hitSlop={8} accessibilityRole="button">
-                <Text style={styles.more}>Tout voir</Text>
+                <Text style={styles.more}>{t("Tout voir")}</Text>
               </Pressable>
             }
           >
-            {`Anti-gaspi ${around}`}
+            {t("Anti-gaspi {around}", { around })}
           </SectionTitle>
           <View style={styles.feed}>
             {deals.map((d) => (
@@ -267,8 +270,8 @@ export function HomeScreen() {
               <Ionicons name="leaf-outline" size={22} color={colors.good} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={type.bodyStrong}>Anti-gaspi</Text>
-              <Text style={type.small}>Un produit à date courte en promo ? Partage-le : les autres le verront pendant 48 h.</Text>
+              <Text style={type.bodyStrong}>{t("Anti-gaspi")}</Text>
+              <Text style={type.small}>{t("Un produit à date courte en promo ? Partage-le : les autres le verront pendant 48 h.")}</Text>
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.muted} />
           </Pressable>
@@ -278,7 +281,7 @@ export function HomeScreen() {
       {recent.length > 0 && (
         <>
           <View style={styles.pad}>
-            <SectionTitle>Vus récemment</SectionTitle>
+            <SectionTitle>{t("Vus récemment")}</SectionTitle>
           </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recent}>
             {recent.map((p) => (
@@ -295,7 +298,7 @@ export function HomeScreen() {
 
       {feed.length > 0 && (
         <View style={styles.pad}>
-          <SectionTitle>{feedIsLocal ? `Prix relevés ${around}` : "Derniers prix relevés"}</SectionTitle>
+          <SectionTitle>{feedIsLocal ? t("Prix relevés {around}", { around }) : t("Derniers prix relevés")}</SectionTitle>
           <View style={styles.feed}>
             {feed.map((o) => (
               <Pressable key={o.id} onPress={() => push({ name: "product", ean: o.ean })} style={styles.feedRow}>
@@ -309,8 +312,8 @@ export function HomeScreen() {
                   </Text>
                 </View>
                 <View style={{ alignItems: "flex-end", gap: 2 }}>
-                  <PriceTag value={o.price} size="sm" />
-                  {o.promotion ? <PromoSticker label="Promo" small /> : null}
+                  <PriceTag value={o.price} currency={o.currency} size="sm" />
+                  {o.promotion ? <PromoSticker label={promotionName(o.promotion_type, o.promotion)} small /> : null}
                 </View>
               </Pressable>
             ))}

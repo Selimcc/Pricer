@@ -9,6 +9,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { ApiError, api, isNetworkError, type ObservationInput } from "./api";
+import { t } from "./i18n";
 
 const KEY = "pricer.outbox";
 const MAX_ITEMS = 20;
@@ -120,7 +121,7 @@ export function flushOutbox(): Promise<FlushResult> {
           // Relevé refusé (trop ancien, magasin trop loin…) : inutile de le renvoyer.
           items = items.filter((i) => i.ref !== item.ref);
           await write(items);
-          result.rejected.push({ item, message: e instanceof Error ? e.message : "Relevé refusé." });
+          result.rejected.push({ item, message: e instanceof Error ? e.message : t("Relevé refusé.") });
         }
       }
       result.remaining = items.length;

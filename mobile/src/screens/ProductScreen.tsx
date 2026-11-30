@@ -10,7 +10,9 @@ import { DealRow } from "../components/DealCard";
 import { PriceHistoryChart } from "../components/PriceHistoryChart";
 import { ProofCamera } from "../components/ProofCamera";
 import { SEARCH_RADIUS_KM } from "../config";
-import { distance, money, perUnit, signedMoney } from "../format";
+import { distance, money, perUnit, promotionName, signedMoney } from "../format";
+import { t, tn } from "../i18n";
+import { familyName, freshnessLabel, sourceName } from "../labels";
 import { useApp } from "../state";
 import { colors, fonts, radius, space, type } from "../theme";
 import type { Comparison, Deal, PriceHistory, PriceRow, Product } from "../types";
@@ -54,11 +56,12 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
     // Produit à date courte en ce moment autour de toi : on le dit sur la fiche.
     api.deals(coords, { ean, radiusKm: SEARCH_RADIUS_KM, userId, limit: 3 }).then(setDeals).catch(() => setDeals([]));
     try {
-      setComparison(await api.comparison(ean, coords, userId));
-      // L'historique profite des prix importés par la comparaison (Open Prices…)
-      api.history(ean, 90).then(setHistory).catch(() => setHistory(null));
+      const c = await api.comparison(ean, coords, userId);
+      setComparison(c);
+      // L'historique profite des prix importés par la comparaison (Open Prices…), dans la même monnaie
+      api.history(ean, 90, c.currency).then(setHistory).catch(() => setHistory(null));
     } catch (e) {
-      setError(e instanceof ApiError ? e : new ApiError("unknown", "Les prix n'ont pas pu être chargés."));
+      setError(e instanceof ApiError ? e : new ApiError("unknown", t("Les prix n'ont pas pu être chargés.")));
     } finally {
       setLoadingPrices(false);
     }
@@ -75,7 +78,7 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
         rememberProduct(p);
         await loadPrices();
       } catch (e) {
-        if (!cancelled) setError(e instanceof ApiError ? e : new ApiError("unknown", "Erreur inattendue."));
+        if (!cancelled) setError(e instanceof ApiError ? e : new ApiError("unknown", t("Erreur inattendue.")));
       }
     })();
     return () => {
@@ -104,9 +107,9 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
       await api.addToList(userId, ean);
       bumpList();
       Haptics.selectionAsync().catch(() => {});
-      showToast("Ajouté à ta liste de courses", "success");
+      showToast(t("Ajouté à ta liste de courses"), "success");
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "Impossible d'ajouter à la liste.", "error");
+      showToast(e instanceof Error ? e.message : t("Impossible d'ajouter à la liste."), "error");
     } finally {
       setAddingToList(false);
     }
@@ -116,7 +119,7 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
     try {
       const r = await api.vote(row.observation_id, userId, value);
       Haptics.selectionAsync().catch(() => {});
-      showToast(value === 1 ? "Merci, prix confirmé." : "Merci, c'est noté. Tu peux relever le nouveau prix.", "success");
+      showToast(value === 1 ? t("Merci, prix confirmé.") : t("Merci, c'est noté. Tu peux relever le nouveau prix."), "success");
       if (r.disputed) return loadPrices();
       setComparison((c) =>
         c && {
@@ -134,7 +137,7 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
         setContributeOpen(true);
       }
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "Ton vote n'a pas pu être envoyé.", "error");
+      showToast(e instanceof Error ? e.message : t("Ton vote n'a pas pu être envoyé."), "error");
     }
   }
 
@@ -144,10 +147,10 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
     if (!id) return;
     try {
       await api.uploadProof(id, userId, uri);
-      showToast("Photo ajoutée à ton relevé.", "success");
+      showToast(t("Photo ajoutée à ton relevé."), "success");
       loadPrices();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "La photo n'a pas pu être envoyée.", "error");
+      showToast(e instanceof Error ? e.message : t("La photo n'a pas pu être envoyée."), "error");
     }
   }
 
@@ -157,9 +160,9 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
       const updated = await api.uploadProductImage(ean, userId, uri);
       setProduct(updated);
       rememberProduct(updated);
-      showToast("Merci ! La fiche du produit est complétée.", "success");
+      showToast(t("Merci ! La fiche du produit est complétée."), "success");
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "La photo n'a pas pu être envoyée.", "error");
+      showToast(e instanceof Error ? e.message : t("La photo n'a pas pu être envoyée."), "error");
     }
   }
 
@@ -168,21 +171,21 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
     return (
       <View style={[styles.screen, { paddingTop: insets.top + space.sm }]}>
         <View style={styles.topBar}>
-          <IconButton icon="chevron-back" label="Retour" onPress={pop} />
+          <IconButton icon="chevron-back" label={t("Retour")} onPress={pop} />
         </View>
         {error.code === "product_not_found" ? (
           <EmptyState
             icon="help-circle-outline"
-            title="Produit pas encore référencé"
-            text={`Le code ${ean} n'est ni dans notre base ni dans Open Food Facts. Ajoute-le en 20 secondes, il servira à tout le monde.`}
-            action={<Button label="Ajouter ce produit" icon="add" onPress={() => replace({ name: "createProduct", ean })} />}
+            title={t("Produit pas encore référencé")}
+            text={t("Le code {ean} n'est ni dans notre base ni dans Open Food Facts. Ajoute-le en 20 secondes, il servira à tout le monde.", { ean })}
+            action={<Button label={t("Ajouter ce produit")} icon="add" onPress={() => replace({ name: "createProduct", ean })} />}
           />
         ) : error.code === "invalid_ean" ? (
           <EmptyState
             icon="barcode-outline"
-            title="Code-barres illisible"
+            title={t("Code-barres illisible")}
             text={error.message}
-            action={<Button label="Rescanner" icon="scan" onPress={() => replace({ name: "scanner", mode: "lookup" })} />}
+            action={<Button label={t("Rescanner")} icon="scan" onPress={() => replace({ name: "scanner", mode: "lookup" })} />}
           />
         ) : (
           <View style={{ padding: space.lg }}>
@@ -197,15 +200,18 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
     return (
       <View style={[styles.screen, { paddingTop: insets.top + space.sm }]}>
         <View style={styles.topBar}>
-          <IconButton icon="chevron-back" label="Retour" onPress={pop} />
+          <IconButton icon="chevron-back" label={t("Retour")} onPress={pop} />
         </View>
-        <Loading text="Recherche du produit…" />
+        <Loading text={t("Recherche du produit…")} />
       </View>
     );
   }
 
   const results = comparison?.results ?? [];
   const best = results[0];
+  // Une seule monnaie par comparaison : celle de la zone (CHF à Genève, € à Annemasse)
+  const currency = comparison?.currency ?? "EUR";
+  const family = familyName(product.source, product.family);
 
   return (
     <View style={styles.screen}>
@@ -214,8 +220,8 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
         refreshControl={<RefreshControl refreshing={loadingPrices && !!comparison} onRefresh={loadPrices} />}
       >
         <View style={styles.topBar}>
-          <IconButton icon="chevron-back" label="Retour" onPress={pop} />
-          <IconButton icon="scan" label="Scanner un autre produit" onPress={() => replace({ name: "scanner", mode: "lookup" })} />
+          <IconButton icon="chevron-back" label={t("Retour")} onPress={pop} />
+          <IconButton icon="scan" label={t("Scanner un autre produit")} onPress={() => replace({ name: "scanner", mode: "lookup" })} />
         </View>
 
         {/* Produit */}
@@ -227,10 +233,10 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
               onPress={() => setProductPhotoOpen(true)}
               style={styles.addPhoto}
               accessibilityRole="button"
-              accessibilityLabel="Ajouter une photo du produit"
+              accessibilityLabel={t("Ajouter une photo du produit")}
             >
               <Ionicons name="camera-outline" size={22} color={colors.ink} />
-              <Text style={styles.addPhotoText}>Ajouter{"\n"}une photo</Text>
+              <Text style={styles.addPhotoText}>{t("Ajouter\nune photo")}</Text>
             </Pressable>
           )}
           <View style={{ flex: 1, gap: 4 }}>
@@ -238,12 +244,12 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
               {product.name}
             </Text>
             <Text style={type.small} numberOfLines={1}>
-              {[product.brand, product.quantity].filter(Boolean).join(" · ") || "Marque inconnue"}
+              {[product.brand, product.quantity].filter(Boolean).join(" · ") || t("Marque inconnue")}
             </Text>
             <Row style={{ gap: space.sm, marginTop: 2 }}>
               <Nutriscore grade={product.nutriscore_grade} />
-              {product.family && !product.nutriscore_grade ? <Text style={styles.family}>{product.family}</Text> : null}
-              <Text style={type.tiny}>EAN {product.ean}</Text>
+              {family && !product.nutriscore_grade ? <Text style={styles.family}>{family}</Text> : null}
+              <Text style={type.tiny}>EAN {product.ean}</Text>{/* i18n-ignore */}
             </Row>
           </View>
         </View>
@@ -253,50 +259,54 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
             <View style={styles.deals}>
               <Row style={styles.dealsHead}>
                 <Ionicons name="leaf-outline" size={18} color={colors.good} />
-                <Text style={[type.bodyStrong, { flex: 1 }]}>En date courte {around}</Text>
+                <Text style={[type.bodyStrong, { flex: 1 }]}>{t("En date courte {around}", { around })}</Text>
               </Row>
               {deals.map((d) => (
                 <DealRow key={d.id} deal={d} onPress={() => push({ name: "deals" })} />
               ))}
             </View>
           )}
-          {!comparison && loadingPrices && <Loading text={`Recherche des prix ${around}…`} />}
+          {!comparison && loadingPrices && <Loading text={t("Recherche des prix {around}…", { around })} />}
           {error && comparison === null && !loadingPrices && <ErrorBox message={error.message} onRetry={loadPrices} />}
 
           {/* Meilleur prix */}
           {best && (
             <View style={styles.best}>
               <Text style={styles.bestLabel}>
-                {results.length > 1 ? `Le moins cher ${around}` : `Seul prix connu ${around}`}
+                {results.length > 1 ? t("Le moins cher {around}", { around }) : t("Seul prix connu {around}", { around })}
               </Text>
               <Row style={{ alignItems: "flex-start", justifyContent: "space-between" }}>
                 <View style={{ gap: space.xs }}>
                   <View style={best.is_promotion ? styles.bestPromoTag : undefined}>
-                    <PriceTag value={best.price} size="xl" tone={best.is_promotion ? "promo" : "white"} />
+                    <PriceTag value={best.price} currency={currency} size="xl" tone={best.is_promotion ? "promo" : "white"} />
                   </View>
                   {best.regular_price ? (
-                    <Text style={styles.bestSub}>au lieu de {money(best.regular_price)}</Text>
+                    <Text style={styles.bestSub}>{t("au lieu de {price}", { price: money(best.regular_price, currency) })}</Text>
                   ) : null}
                 </View>
-                {best.is_promotion && <PromoSticker label={best.promotion_label || "Promo"} />}
+                {best.is_promotion && <PromoSticker label={promotionName(best.promotion_type, best.promotion_label)} />}
               </Row>
               <Text style={styles.bestStore} numberOfLines={1}>
                 {best.chain}
               </Text>
               <Text style={styles.bestSub} numberOfLines={1}>
                 {best.store_name !== best.chain ? `${best.store_name} · ` : ""}
-                {distance(best.distance_km)} · relevé {best.freshness_label.toLowerCase()}
+                {distance(best.distance_km)} · {t("relevé {when}", { when: freshnessLabel(best.observed_at).toLowerCase() })}
               </Text>
               <View style={styles.bestFacts}>
                 {best.unit_price ? (
                   <Text style={styles.bestFact}>
-                    {perUnit(best.unit_price, best.unit_price_label)}
+                    {perUnit(best.unit_price, best.unit_price_unit, currency, best.unit_price_label)}
                   </Text>
                 ) : null}
-                {comparison?.deal && <Text style={[styles.bestFact, { color: "#8EE3BE" }]}>{comparison.deal.label}</Text>}
+                {comparison?.deal && (
+                  <Text style={[styles.bestFact, { color: "#8EE3BE" }]}>
+                    {t("{n} % sous le prix habituel", { n: comparison.deal.percent })}
+                  </Text>
+                )}
                 {comparison && comparison.potential_savings > 0 && (
                   <Text style={styles.bestFact}>
-                    Jusqu'à {money(comparison.potential_savings)} d'écart entre les magasins
+                    {t("Jusqu'à {amount} d'écart entre les magasins", { amount: money(comparison.potential_savings, currency) })}
                   </Text>
                 )}
               </View>
@@ -306,9 +316,9 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
           {/* Actions */}
           {comparison && (
             <Row style={{ marginTop: space.md }}>
-              <Button label="Ma liste" icon="add" variant="secondary" onPress={addToList} loading={addingToList} style={{ flex: 1 }} />
+              <Button label={t("Ma liste")} icon="add" variant="secondary" onPress={addToList} loading={addingToList} style={{ flex: 1 }} />
               <Button
-                label="Relever un prix"
+                label={t("Relever un prix")}
                 icon="pricetag-outline"
                 onPress={() => {
                   setPreferredStore(undefined);
@@ -324,20 +334,23 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
             <>
               <EmptyState
                 icon="storefront-outline"
-                title={`Pas encore de prix récent à moins de ${SEARCH_RADIUS_KM} km`}
+                title={t("Pas encore de prix récent à moins de {km} km", { km: SEARCH_RADIUS_KM })}
                 text={
                   comparison.area.osm_import === "failed" && comparison.area.stores_in_area === 0
-                    ? "La carte des magasins n'a pas pu être chargée (OpenStreetMap). Réessaie dans un moment."
-                    : `Personne n'a encore relevé ce produit dans les magasins ${around}. Tu es en magasin ? Relève le prix affiché : tu seras le premier.`
+                    ? t("La carte des magasins n'a pas pu être chargée (OpenStreetMap). Réessaie dans un moment.")
+                    : t("Personne n'a encore relevé ce produit dans les magasins {around}. Tu es en magasin ? Relève le prix affiché : tu seras le premier.", { around })
                 }
               />
               {comparison.fallback && comparison.fallback.results.length > 0 && (
                 <>
-                  <SectionTitle>Les prix connus les plus proches</SectionTitle>
+                  <SectionTitle>{t("Les prix connus les plus proches")}</SectionTitle>
                   <Text style={[type.small, { marginBottom: space.sm }]}>
-                    À titre indicatif : ces relevés sont plus loin ou plus anciens, le prix a pu changer.
+                    {t("À titre indicatif : ces relevés sont plus loin ou plus anciens, le prix a pu changer.")}
                     {comparison.fallback.price_stats && comparison.fallback.price_stats.count >= 3
-                      ? ` Prix habituel en France : ${money(comparison.fallback.price_stats.median)} (${comparison.fallback.price_stats.count} relevés sur un an).`
+                      ? " " + t("Prix habituel : {price} ({n} relevés sur un an).", {
+                          price: money(comparison.fallback.price_stats.median, comparison.fallback.currency ?? currency),
+                          n: comparison.fallback.price_stats.count,
+                        })
                       : ""}
                   </Text>
                   <View style={styles.list}>
@@ -346,10 +359,10 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
                         <View style={{ flex: 1, gap: 3 }}>
                           <Text style={type.bodyStrong} numberOfLines={1}>{row.chain}</Text>
                           <Text style={type.tiny} numberOfLines={1}>
-                            {[row.store_city, distance(row.distance_km), row.freshness_label.toLowerCase()].filter(Boolean).join(" · ")}
+                            {[row.store_city, distance(row.distance_km), freshnessLabel(row.observed_at).toLowerCase()].filter(Boolean).join(" · ")}
                           </Text>
                         </View>
-                        <PriceTag value={row.price} size="md" tone="muted" />
+                        <PriceTag value={row.price} currency={row.currency} size="md" tone="muted" />
                       </Pressable>
                     ))}
                   </View>
@@ -361,14 +374,15 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
           {/* Tous les prix */}
           {results.length > 0 && (
             <>
-              <SectionTitle right={<Text style={type.tiny}>{results.length} magasin{results.length > 1 ? "s" : ""}</Text>}>
-                Tous les prix
+              <SectionTitle right={<Text style={type.tiny}>{tn(results.length, "{n} magasin", "{n} magasins")}</Text>}>
+                {t("Tous les prix")}
               </SectionTitle>
               <View style={styles.list}>
                 {results.map((row, i) => (
                   <PriceLine
                     key={row.observation_id}
                     row={row}
+                    currency={currency}
                     first={i === 0}
                     open={expanded === row.observation_id}
                     onToggle={() => setExpanded((x) => (x === row.observation_id ? null : row.observation_id))}
@@ -385,7 +399,7 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
           {comparison?.equivalents && comparison.equivalents.length > 0 && (
             <>
               <SectionTitle right={<Text style={type.tiny} numberOfLines={1}>{comparison.equivalents[0].group}</Text>}>
-                Équivalents
+                {t("Équivalents")}
               </SectionTitle>
               <View style={styles.list}>
                 {comparison.equivalents.map((eq) => (
@@ -394,7 +408,7 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
                     style={styles.fallbackRow}
                     onPress={() => push({ name: "product", ean: eq.product.ean })}
                     accessibilityRole="button"
-                    accessibilityLabel={`${eq.product.name}, ${money(eq.price)} chez ${eq.chain}`}
+                    accessibilityLabel={t("{product}, {price} chez {store}", { product: eq.product.name, price: money(eq.price, currency), store: eq.chain })}
                   >
                     <ProductThumb uri={imageUrl(eq.product.image_url)} size={40} />
                     <View style={{ flex: 1, gap: 3 }}>
@@ -402,14 +416,14 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
                         {[eq.product.brand, eq.product.name].filter(Boolean).join(" · ")}
                       </Text>
                       <Text style={type.tiny} numberOfLines={1}>
-                        {[eq.chain, distance(eq.distance_km), eq.source_label].filter(Boolean).join(" · ")}
+                        {[eq.chain, distance(eq.distance_km), sourceName(eq.source, eq.source_label)].filter(Boolean).join(" · ")}
                       </Text>
                     </View>
                     <View style={{ alignItems: "flex-end", gap: 2 }}>
-                      <PriceTag value={eq.price} size="md" />
+                      <PriceTag value={eq.price} currency={currency} size="md" />
                       {comparison.best_price != null && Math.abs(eq.price - comparison.best_price) >= 0.01 && (
                         <Text style={[type.tiny, { color: eq.price < comparison.best_price ? colors.good : colors.muted }]}>
-                          {signedMoney(eq.price - comparison.best_price)}
+                          {signedMoney(eq.price - comparison.best_price, currency)}
                         </Text>
                       )}
                     </View>
@@ -421,32 +435,36 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
 
           {history && history.points.length >= 3 ? (
             <>
-              <SectionTitle right={<Text style={type.tiny}>90 derniers jours</Text>}>Évolution du prix</SectionTitle>
+              <SectionTitle right={<Text style={type.tiny}>{t("90 derniers jours")}</Text>}>{t("Évolution du prix")}</SectionTitle>
               <View style={styles.chartCard}>
-                <PriceHistoryChart points={history.points} median={history.stats?.median} />
+                <PriceHistoryChart points={history.points} median={history.stats?.median} currency={history.currency ?? currency} />
                 <Text style={[type.tiny, { marginTop: space.sm }]}>
-                  {history.points.length} relevés, tous magasins confondus. Touche le graphique pour voir un relevé.
+                  {t("{n} relevés, tous magasins confondus. Touche le graphique pour voir un relevé.", { n: history.points.length })}
                 </Text>
               </View>
             </>
           ) : comparison?.price_stats && comparison.price_stats.count >= 3 ? (
             <Text style={[type.small, { marginTop: space.lg }]}>
-              Sur {comparison.price_stats.days} jours, ce produit a été vu entre {money(comparison.price_stats.min)} et{" "}
-              {money(comparison.price_stats.max)} ({comparison.price_stats.count} relevés).
+              {t("Sur {days} jours, ce produit a été vu entre {min} et {max} ({n} relevés).", {
+                days: comparison.price_stats.days,
+                min: money(comparison.price_stats.min, currency),
+                max: money(comparison.price_stats.max, currency),
+                n: comparison.price_stats.count,
+              })}
             </Text>
           ) : null}
 
           {locationMode !== "gps" && locationMode !== "pending" && (
             <Text style={[type.tiny, { marginTop: space.lg }]}>
               {locationMode === "manual" && placeLabel
-                ? `Prix autour de ${placeLabel}, la ville choisie. Change-la depuis l'accueil.`
+                ? t("Prix autour de {place}, la ville choisie. Change-la depuis l'accueil.", { place: placeLabel })
                 : locationMode === "demo"
-                  ? "Prix calculés autour d'une position de démo (Paris centre). Désactivable dans l'onglet Moi."
-                  : "Position inconnue : prix calculés autour de Paris centre. Choisis ta ville depuis l'accueil."}
+                  ? t("Prix calculés autour d'une position de démo (Paris centre). Désactivable dans l'onglet Moi.")
+                  : t("Position inconnue : prix calculés autour de Paris centre. Choisis ta ville depuis l'accueil.")}
             </Text>
           )}
           <Text style={[type.tiny, { marginTop: space.lg }]}>
-            Prix : communauté Pricer et Open Prices. Produits : Open Food Facts. Magasins : © OpenStreetMap. Données ODbL.
+            {t("Prix : communauté Pricer et Open Prices. Produits : Open Food Facts. Magasins : © OpenStreetMap. Données ODbL.")}
           </Text>
         </View>
       </ScrollView>
@@ -474,6 +492,7 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
 
 function PriceLine({
   row,
+  currency,
   first,
   open,
   onToggle,
@@ -482,6 +501,7 @@ function PriceLine({
   onOpenStore,
 }: {
   row: PriceRow;
+  currency: string;
   first: boolean;
   open: boolean;
   onToggle: () => void;
@@ -497,20 +517,20 @@ function PriceLine({
             <Text style={type.bodyStrong} numberOfLines={1}>
               {row.chain}
             </Text>
-            {row.is_promotion && <PromoSticker label={row.promotion_label || "Promo"} small />}
+            {row.is_promotion && <PromoSticker label={promotionName(row.promotion_type, row.promotion_label)} small />}
           </Row>
           <Row style={{ gap: space.md, flexWrap: "wrap" }}>
             <Meta icon="navigate-outline" text={distance(row.distance_km)} />
-            <Meta icon="time-outline" text={row.freshness_label} />
+            <Meta icon="time-outline" text={freshnessLabel(row.observed_at)} />
             <Confidence level={row.confidence_level} />
           </Row>
         </View>
         <View style={{ alignItems: "flex-end" }}>
-          <PriceTag value={row.price} size="md" />
+          <PriceTag value={row.price} currency={currency} size="md" />
           {first ? (
-            <Text style={[type.tiny, { color: colors.good }]}>le moins cher</Text>
+            <Text style={[type.tiny, { color: colors.good }]}>{t("le moins cher")}</Text>
           ) : (
-            <Text style={type.tiny}>{signedMoney(row.savings_vs_best)}</Text>
+            <Text style={type.tiny}>{signedMoney(row.savings_vs_best, currency)}</Text>
           )}
         </View>
       </Pressable>
@@ -522,15 +542,20 @@ function PriceLine({
             {row.store_city ? `, ${row.store_city}` : ""}
           </Text>
           <Row style={{ flexWrap: "wrap", gap: space.md }}>
-            <Meta icon="person-outline" text={row.is_mine ? "Ton relevé" : `Source : ${row.source_label}`} />
-            {row.gps_verified && <Meta icon="location" color={colors.good} text="Relevé sur place" />}
-            {row.has_proof && <Meta icon="image-outline" color={colors.good} text="Photo jointe" />}
-            {row.unit_price ? <Meta icon="scale-outline" text={perUnit(row.unit_price, row.unit_price_label)} /> : null}
+            <Meta
+              icon="person-outline"
+              text={row.is_mine ? t("Ton relevé") : t("Source : {source}", { source: sourceName(row.source, row.source_label) })}
+            />
+            {row.gps_verified && <Meta icon="location" color={colors.good} text={t("Relevé sur place")} />}
+            {row.has_proof && <Meta icon="image-outline" color={colors.good} text={t("Photo jointe")} />}
+            {row.unit_price ? (
+              <Meta icon="scale-outline" text={perUnit(row.unit_price, row.unit_price_unit, currency, row.unit_price_label)} />
+            ) : null}
             <Meta
               icon="thumbs-up-outline"
               text={
-                `${row.confirmations} confirmation${row.confirmations > 1 ? "s" : ""}` +
-                (row.rejections ? ` · ${row.rejections} contestation${row.rejections > 1 ? "s" : ""}` : "")
+                tn(row.confirmations, "{n} confirmation", "{n} confirmations") +
+                (row.rejections ? " · " + tn(row.rejections, "{n} contestation", "{n} contestations") : "")
               }
             />
           </Row>
@@ -540,13 +565,13 @@ function PriceLine({
           )}
 
           {row.is_mine ? (
-            !row.has_proof && <Button label="Ajouter une photo de l'étiquette" icon="camera-outline" variant="secondary" compact onPress={onAddProof} />
+            !row.has_proof && <Button label={t("Ajouter une photo de l'étiquette")} icon="camera-outline" variant="secondary" compact onPress={onAddProof} />
           ) : (
             <>
-              <Text style={[type.bodyStrong, { marginTop: space.xs }]}>C'est toujours ce prix en rayon ?</Text>
+              <Text style={[type.bodyStrong, { marginTop: space.xs }]}>{t("C'est toujours ce prix en rayon ?")}</Text>
               <Row>
                 <Button
-                  label={row.my_vote === 1 ? "Confirmé" : "Oui, c'est ça"}
+                  label={row.my_vote === 1 ? t("Confirmé") : t("Oui, c'est ça")}
                   icon={row.my_vote === 1 ? "checkmark-circle" : "checkmark"}
                   variant={row.my_vote === 1 ? "good" : "secondary"}
                   compact
@@ -554,7 +579,7 @@ function PriceLine({
                   style={{ flex: 1 }}
                 />
                 <Button
-                  label={row.my_vote === -1 ? "Signalé" : "Non, il a changé"}
+                  label={row.my_vote === -1 ? t("Signalé") : t("Non, il a changé")}
                   icon="close"
                   variant={row.my_vote === -1 ? "danger" : "secondary"}
                   compact
@@ -565,7 +590,7 @@ function PriceLine({
             </>
           )}
           <Pressable onPress={onOpenStore} style={styles.storeLink} accessibilityRole="link">
-            <Text style={[type.small, { color: colors.ink, fontFamily: fonts.semibold }]}>Voir le magasin</Text>
+            <Text style={[type.small, { color: colors.ink, fontFamily: fonts.semibold }]}>{t("Voir le magasin")}</Text>
             <Ionicons name="chevron-forward" size={16} color={colors.ink} />
           </Pressable>
         </View>

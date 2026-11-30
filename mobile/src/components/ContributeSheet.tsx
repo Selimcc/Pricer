@@ -17,7 +17,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ApiError, api, isNetworkError, type ObservationInput } from "../api";
-import { distance, haversineKm, parsePrice, PROMO_TYPES } from "../format";
+import { currencyDigits, currencySymbol, distance, haversineKm, parsePrice, PROMO_TYPES } from "../format";
+import { formatNumber, t } from "../i18n";
 import { enqueue, newRef } from "../outbox";
 import { persistablePhoto } from "../photo";
 import { useApp } from "../state";
@@ -109,7 +110,7 @@ export function ContributeSheet({
         choose(cached);
         setStoresFromCache(true);
       } else {
-        setStoresError(e instanceof Error ? e.message : "Magasins indisponibles.");
+        setStoresError(e instanceof Error ? e.message : t("Magasins indisponibles."));
       }
     }
   }
@@ -137,8 +138,11 @@ export function ContributeSheet({
     return selected && !first.includes(selected) ? [...first, selected] : first;
   }, [stores, showAllStores, storeId]);
 
-  const parsed = parsePrice(price);
-  const parsedRegular = regular ? parsePrice(regular) : null;
+  // Prix dans la monnaie du magasin choisi (CHF à Genève, € en France…)
+  const currency = stores?.find((s) => s.id === storeId)?.currency ?? "EUR";
+  const digits = Math.min(currencyDigits(currency), 2);
+  const parsed = parsePrice(price, currency);
+  const parsedRegular = regular ? parsePrice(regular, currency) : null;
   const clearance = promo && promoType === "clearance";
   // Prix barré : doit être plus élevé que le prix affiché (sinon le serveur le refuse).
   const regularTooLow = promo && !!parsed && !!parsedRegular && Number(parsedRegular) <= Number(parsed);
@@ -161,13 +165,13 @@ export function ContributeSheet({
       input,
       photo: kept,
       productName: product.name,
-      storeName: store?.chain ?? "magasin",
+      storeName: store?.chain ?? t("magasin"),
     });
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     showToast(
       photosDropped || (photo && !kept)
-        ? "Pas de réseau : ton relevé partira dès que possible (sans photo, mémoire pleine)."
-        : "Pas de réseau : ton relevé est gardé et partira tout seul dès que possible.",
+        ? t("Pas de réseau : ton relevé partira dès que possible (sans photo, mémoire pleine).")
+        : t("Pas de réseau : ton relevé est gardé et partira tout seul dès que possible."),
       "info",
     );
     onDone();
@@ -197,10 +201,10 @@ export function ContributeSheet({
           message = result.flagged
             ? result.message
             : clearance
-              ? "Merci ! Ton bon plan et la photo de l'étiquette sont en ligne."
-              : "Merci ! Ton prix et sa photo sont en ligne.";
+              ? t("Merci ! Ton bon plan et la photo de l'étiquette sont en ligne.")
+              : t("Merci ! Ton prix et sa photo sont en ligne.");
         } catch {
-          message = "Prix publié, mais la photo n'a pas pu être envoyée.";
+          message = t("Prix publié, mais la photo n'a pas pu être envoyée.");
         }
       }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -208,10 +212,10 @@ export function ContributeSheet({
       onDone();
     } catch (e) {
       if (isNetworkError(e)) {
-        await keepForLater(input).catch(() => setError("Pas de réseau, et le relevé n'a pas pu être gardé. Réessaie."));
+        await keepForLater(input).catch(() => setError(t("Pas de réseau, et le relevé n'a pas pu être gardé. Réessaie.")));
         return;
       }
-      setError(e instanceof ApiError || e instanceof Error ? e.message : "Le prix n'a pas pu être publié.");
+      setError(e instanceof ApiError || e instanceof Error ? e.message : t("Le prix n'a pas pu être publié."));
     } finally {
       setSaving(false);
     }
@@ -223,24 +227,24 @@ export function ContributeSheet({
         <View style={[styles.head, Platform.OS === "android" && { paddingTop: insets.top + space.md }]}>
           <ProductThumb uri={product.image_url} size={44} />
           <View style={{ flex: 1 }}>
-            <Text style={type.heading}>{clearance ? "Bon plan anti-gaspi" : "Relever un prix"}</Text>
+            <Text style={type.heading}>{clearance ? t("Bon plan anti-gaspi") : t("Relever un prix")}</Text>
             <Text style={type.small} numberOfLines={1}>
               {product.name}
               {product.quantity ? ` · ${product.quantity}` : ""}
             </Text>
           </View>
-          <IconButton icon="close" label="Fermer" onPress={onClose} />
+          <IconButton icon="close" label={t("Fermer")} onPress={onClose} />
         </View>
 
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-          <Text style={styles.label}>Dans quel magasin ?</Text>
+          <Text style={styles.label}>{t("Dans quel magasin ?")}</Text>
           {storesError ? (
             <ErrorBox message={storesError} onRetry={loadStores} />
           ) : !stores ? (
-            <Loading text="Recherche des magasins autour de toi…" />
+            <Loading text={t("Recherche des magasins autour de toi…")} />
           ) : stores.length === 0 ? (
             <Text style={type.small}>
-              Aucun magasin connu à moins de 3 km. Rapproche-toi du magasin ou vérifie ta position.
+              {t("Aucun magasin connu à moins de 3 km. Rapproche-toi du magasin ou vérifie ta position.")}
             </Text>
           ) : (
             <View style={styles.storeList}>
@@ -271,88 +275,96 @@ export function ContributeSheet({
                     </View>
                     {here && (
                       <View style={styles.hereBadge}>
-                        <Text style={styles.hereText}>Tu es ici</Text>
+                        <Text style={styles.hereText}>{t("Tu es ici")}</Text>
                       </View>
                     )}
                   </Pressable>
                 );
               })}
               {stores.length > shownStores.length && (
-                <Button label={`Voir les ${stores.length} magasins`} variant="ghost" compact onPress={() => setShowAllStores(true)} />
+                <Button label={t("Voir les {n} magasins", { n: stores.length })} variant="ghost" compact onPress={() => setShowAllStores(true)} />
               )}
             </View>
           )}
 
-          <Text style={styles.label}>Prix affiché</Text>
+          <Text style={styles.label}>{t("Prix affiché")}</Text>
           <View style={[styles.priceBox, promo && { backgroundColor: colors.promo }]}>
             <TextInput
               value={price}
               onChangeText={setPrice}
-              placeholder="0,00"
+              placeholder={formatNumber(0, digits)}
               placeholderTextColor={promo ? "#8C7A2E" : "#AAB2C3"}
-              keyboardType="decimal-pad"
+              keyboardType={digits === 0 ? "number-pad" : "decimal-pad"}
               style={[styles.priceInput, promo && { color: colors.promoInk }]}
-              maxLength={6}
-              accessibilityLabel="Prix affiché en euros"
+              maxLength={10}
+              accessibilityLabel={t("Prix affiché ({currency})", { currency })}
             />
-            <Text style={[styles.euro, promo && { color: colors.promoInk }]}>€</Text>
+            <Text style={[styles.euro, promo && { color: colors.promoInk }, currencySymbol(currency).length > 1 && { fontSize: 24 }]}>
+              {currencySymbol(currency)}
+            </Text>
           </View>
-          {price.length > 0 && !parsed && <Text style={[type.tiny, { color: colors.bad }]}>Écris un prix comme 4,19</Text>}
+          {price.length > 0 && !parsed && (
+            <Text style={[type.tiny, { color: colors.bad }]}>
+              {t("Écris un prix comme {example}", { example: digits === 0 ? formatNumber(420) : formatNumber(4.19, 2) })}
+            </Text>
+          )}
 
           <Row style={styles.switchRow}>
             <View style={{ flex: 1 }}>
-              <Text style={type.bodyStrong}>C'est une promotion</Text>
-              <Text style={type.tiny}>Fidélité, lot, 2+1, date courte…</Text>
+              <Text style={type.bodyStrong}>{t("C'est une promotion")}</Text>
+              <Text style={type.tiny}>{t("Fidélité, lot, 2+1, date courte…")}</Text>
             </View>
             <Switch value={promo} onValueChange={setPromo} trackColor={{ true: colors.navy }} />
           </Row>
           {promo && (
             <View style={{ gap: space.md }}>
               <View style={styles.chips}>
-                {PROMO_TYPES.map((t) => (
+                {PROMO_TYPES.map((p) => (
                   <Chip
-                    key={t.value}
-                    label={t.label}
-                    selected={promoType === t.value}
-                    onPress={() => setPromoType(t.value as PromotionType)}
+                    key={p.value}
+                    label={t(p.label)}
+                    selected={promoType === p.value}
+                    onPress={() => setPromoType(p.value as PromotionType)}
                   />
                 ))}
               </View>
               <TextInput
                 value={regular}
                 onChangeText={setRegular}
-                placeholder={clearance ? "Prix normal, barré sur l'étiquette (facultatif)" : "Prix sans la promo (facultatif)"}
+                placeholder={clearance ? t("Prix normal, barré sur l'étiquette (facultatif)") : t("Prix sans la promo (facultatif)")}
                 placeholderTextColor={colors.muted}
-                keyboardType="decimal-pad"
+                keyboardType={digits === 0 ? "number-pad" : "decimal-pad"}
                 style={styles.input}
-                accessibilityLabel="Prix sans la promo"
+                accessibilityLabel={t("Prix sans la promo")}
               />
               {regularTooLow ? (
-                <Text style={[type.tiny, { color: colors.bad }]}>Le prix sans la promo doit être plus élevé que le prix affiché.</Text>
+                <Text style={[type.tiny, { color: colors.bad }]}>{t("Le prix sans la promo doit être plus élevé que le prix affiché.")}</Text>
               ) : discount !== null ? (
-                <Text style={[type.small, { color: colors.good, fontFamily: fonts.semibold }]}>Soit −{discount} % sur le prix normal.</Text>
+                <Text style={[type.small, { color: colors.good, fontFamily: fonts.semibold }]}>
+                  {t("Soit −{n} % sur le prix normal.", { n: discount })}
+                </Text>
               ) : null}
             </View>
           )}
 
-          <Text style={styles.label}>Photo de l'étiquette</Text>
+          <Text style={styles.label}>{t("Photo de l'étiquette")}</Text>
           {clearance && !photo && (
-            <Text style={[type.tiny, { marginBottom: space.sm }]}>Une photo de l'étiquette « date courte » aide les autres à y croire.</Text>
+            <Text style={[type.tiny, { marginBottom: space.sm }]}>{t("Une photo de l'étiquette « date courte » aide les autres à y croire.")}</Text>
           )}
           {photo ? (
             <Row style={styles.photoRow}>
               <Image source={{ uri: photo }} style={styles.photo} />
               <View style={{ flex: 1, gap: space.sm }}>
-                <Text style={type.small}>Photo prête. Elle rend ton relevé plus fiable.</Text>
+                <Text style={type.small}>{t("Photo prête. Elle rend ton relevé plus fiable.")}</Text>
                 <Row>
-                  <Button label="Reprendre" variant="secondary" compact onPress={() => setCameraOpen(true)} />
-                  <Button label="Retirer" variant="ghost" compact onPress={() => setPhoto(null)} />
+                  <Button label={t("Reprendre")} variant="secondary" compact onPress={() => setCameraOpen(true)} />
+                  <Button label={t("Retirer")} variant="ghost" compact onPress={() => setPhoto(null)} />
                 </Row>
               </View>
             </Row>
           ) : (
             <Button
-              label="Photographier l'étiquette"
+              label={t("Photographier l'étiquette")}
               icon="camera-outline"
               variant="secondary"
               onPress={() => setCameraOpen(true)}
@@ -361,12 +373,12 @@ export function ContributeSheet({
 
           {storesFromCache && (
             <Text style={[type.tiny, { marginTop: space.sm }]}>
-              Pas de réseau : magasins enregistrés lors de ta dernière connexion. Ton relevé partira dès que possible.
+              {t("Pas de réseau : magasins enregistrés lors de ta dernière connexion. Ton relevé partira dès que possible.")}
             </Text>
           )}
           {!gps && stores && (
             <Text style={[type.tiny, { marginTop: space.sm }]}>
-              Position GPS indisponible : ton relevé sera publié, mais sans la vérification « sur place ».
+              {t("Position GPS indisponible : ton relevé sera publié, mais sans la vérification « sur place ».")}
             </Text>
           )}
           {error && <View style={{ marginTop: space.md }}><ErrorBox message={error} /></View>}
@@ -374,7 +386,7 @@ export function ContributeSheet({
 
         <View style={[styles.footer, { paddingBottom: insets.bottom + space.md }]}>
           <Button
-            label={clearance ? "Publier le bon plan" : "Publier le prix"}
+            label={clearance ? t("Publier le bon plan") : t("Publier le prix")}
             icon="checkmark"
             onPress={publish}
             disabled={!canPublish}

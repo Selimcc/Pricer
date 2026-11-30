@@ -6,6 +6,7 @@ import { colors, radius, space, type } from "../theme";
 import { Button } from "../ui";
 import { preloadBarcodeReader } from "../webScanner";
 import type { BarcodeCameraProps } from "./BarcodeCamera";
+import { msg, t } from "../i18n";
 
 /**
  * Caméra qui lit les codes-barres, version navigateur.
@@ -35,10 +36,11 @@ function makeDetector(): Detector {
 }
 
 const MESSAGES = {
-  denied:
+  denied: msg(
     "La caméra est bloquée pour Pricer. Sur iPhone : Réglages → Safari → Appareil photo → Autoriser. Tu peux aussi taper le code à la main.",
-  missing: "Aucune caméra disponible sur cet appareil. Tape le code à la main.",
-  failed: "La caméra n'a pas pu démarrer. Ferme les autres apps qui l'utilisent, puis réessaie.",
+  ),
+  missing: msg("Aucune caméra disponible sur cet appareil. Tape le code à la main."),
+  failed: msg("La caméra n'a pas pu démarrer. Ferme les autres apps qui l'utilisent, puis réessaie."),
 };
 
 export function BarcodeCamera({ onScan, torch = false, onTorchAvailable, style }: BarcodeCameraProps) {
@@ -141,14 +143,14 @@ export function BarcodeCamera({ onScan, torch = false, onTorchAvailable, style }
 
   return (
     <View style={[styles.fill, style]}>
-      <video ref={videoRef} playsInline muted autoPlay style={videoStyle} aria-label="Image de la caméra" />
+      <video ref={videoRef} playsInline muted autoPlay style={videoStyle} aria-label={t("Image de la caméra")} />
       {problem && (
         <View style={styles.problem} accessibilityRole="alert">
           <View style={styles.card}>
-            <Text style={[type.small, { color: colors.ink }]}>{MESSAGES[problem]}</Text>
+            <Text style={[type.small, { color: colors.ink }]}>{t(MESSAGES[problem])}</Text>
             {problem !== "missing" && (
               <Button
-                label="Réessayer"
+                label={t("Réessayer")}
                 icon="refresh"
                 compact
                 onPress={() => {

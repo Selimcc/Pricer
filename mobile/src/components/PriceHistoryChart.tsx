@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import { GestureResponderEvent, LayoutChangeEvent, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Line, Text as SvgText } from "react-native-svg";
 
-import { money } from "../format";
+import { currencyDigits, money } from "../format";
+import { formatNumber, locale, t } from "../i18n";
 import { colors, fonts, space, type } from "../theme";
 
 /** Couleurs validées (lisibles en daltonisme) : bleu = prix normal, ambre = promotion. */
@@ -22,14 +23,28 @@ export type HistoryPoint = {
 const HEIGHT = 150;
 const PAD = { top: 12, right: 12, bottom: 22, left: 40 };
 
-const shortDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }).replace(".", "");
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short" }).replace(".", "");
+
+/** Pas « rond » des graduations : 0,05 / 0,1 / 0,2 / 0,25 / 0,5 / 1 / 2… (et 500, 1 000 pour le yen ou le won) */
+function niceStep(raw: number) {
+  const power = 10 ** Math.floor(Math.log10(raw));
+  return ([1, 2, 2.5, 5, 10].map((m) => m * power).find((s) => s >= raw) ?? 10 * power);
+}
 
 /**
  * Nuage de points des relevés dans le temps, avec la médiane en repère.
  * Toucher le graphique sélectionne le relevé le plus proche (date) et l'affiche dessous.
  */
-export function PriceHistoryChart({ points, median }: { points: HistoryPoint[]; median?: number | null }) {
+export function PriceHistoryChart({
+  points,
+  median,
+  currency = "EUR",
+}: {
+  points: HistoryPoint[];
+  median?: number | null;
+  /** Tous les points sont dans cette monnaie (l'API ne mélange pas les monnaies) */
+  currency?: string;
+}) {
   const [width, setWidth] = useState(0);
   const [selected, setSelected] = useState(points.length - 1);
   useEffect(() => setSelected(points.length - 1), [points.length]);
@@ -42,28 +57,29 @@ export function PriceHistoryChart({ points, median }: { points: HistoryPoint[]; 
     // Graduations rondes (0,10 / 0,20 / 0,50 / 1 €…) encadrant les prix
     const min = Math.min(...prices);
     const max = Math.max(...prices);
-    const raw = Math.max((max - min) / 3, 0.05);
-    const step = [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20].find((c) => c >= raw) ?? 50;
+    const smallest = currencyDigits(currency) === 0 ? 1 : 0.05;
+    const step = niceStep(Math.max((max - min) / 3, smallest));
     let lo = Math.floor(min / step) * step;
     let hi = Math.ceil(max / step) * step;
     if (hi - lo < step) hi = lo + step;
     if (min - lo < step * 0.15) lo -= step;
     if (hi - max < step * 0.15) hi += step;
     const ticks: number[] = [];
-    for (let t = lo; t <= hi + 1e-9; t += step) ticks.push(Math.round(t * 100) / 100);
+    for (let tick = lo; tick <= hi + 1e-9; tick += step) ticks.push(Math.round(tick * 100) / 100);
+    const decimals = currencyDigits(currency) === 0 || step >= 10 ? 0 : 2;
     const innerW = Math.max(1, width - PAD.left - PAD.right);
     const innerH = HEIGHT - PAD.top - PAD.bottom;
-    const x = (t: number) => PAD.left + (t1 === t0 ? innerW / 2 : ((t - t0) / (t1 - t0)) * innerW);
+    const x = (time: number) => PAD.left + (t1 === t0 ? innerW / 2 : ((time - t0) / (t1 - t0)) * innerW);
     const y = (p: number) => PAD.top + (hi === lo ? innerH / 2 : (1 - (p - lo) / (hi - lo)) * innerH);
-    return { times, lo, hi, x, y, ticks };
-  }, [points, width]);
+    return { times, lo, hi, x, y, ticks, decimals };
+  }, [points, width, currency]);
 
   function pick(e: GestureResponderEvent) {
     const px = e.nativeEvent.locationX;
     let best = 0;
     let bestD = Infinity;
-    scale.times.forEach((t, i) => {
-      const d = Math.abs(scale.x(t) - px);
+    scale.times.forEach((time, i) => {
+      const d = Math.abs(scale.x(time) - px);
       if (d < bestD) {
         bestD = d;
         best = i;
@@ -85,15 +101,19 @@ export function PriceHistoryChart({ points, median }: { points: HistoryPoint[]; 
         onResponderGrant={pick}
         onResponderMove={pick}
         accessible
-        accessibilityLabel={`Évolution du prix : ${points.length} relevés entre ${money(Math.min(...points.map((p) => p.price)))} et ${money(Math.max(...points.map((p) => p.price)))}`}
+        accessibilityLabel={t("Évolution du prix : {n} relevés entre {min} et {max}", {
+          n: points.length,
+          min: money(Math.min(...points.map((p) => p.price)), currency),
+          max: money(Math.max(...points.map((p) => p.price)), currency),
+        })}
       >
         {width > 0 && (
           <Svg width={width} height={HEIGHT}>
-            {ticks.map((t) => (
-              <React.Fragment key={t}>
-                <Line x1={PAD.left} x2={width - PAD.right} y1={scale.y(t)} y2={scale.y(t)} stroke={GRID} strokeWidth={1} />
-                <SvgText x={PAD.left - 6} y={scale.y(t) + 4} fontSize={11} fill={colors.muted} textAnchor="end" fontFamily={fonts.medium}>
-                  {t.toFixed(2).replace(".", ",")}
+            {ticks.map((tick) => (
+              <React.Fragment key={tick}>
+                <Line x1={PAD.left} x2={width - PAD.right} y1={scale.y(tick)} y2={scale.y(tick)} stroke={GRID} strokeWidth={1} />
+                <SvgText x={PAD.left - 6} y={scale.y(tick) + 4} fontSize={11} fill={colors.muted} textAnchor="end" fontFamily={fonts.medium}>
+                  {formatNumber(tick, scale.decimals)}
                 </SvgText>
               </React.Fragment>
             ))}
@@ -141,10 +161,10 @@ export function PriceHistoryChart({ points, median }: { points: HistoryPoint[]; 
       {sel && (
         <View style={styles.readout}>
           <View style={[styles.key, { backgroundColor: sel.is_promotion ? PROMO : NORMAL }]} />
-          <Text style={styles.readoutPrice}>{money(sel.price)}</Text>
+          <Text style={styles.readoutPrice}>{money(sel.price, currency)}</Text>
           <Text style={[type.small, { flex: 1 }]} numberOfLines={1}>
             {sel.chain} · {shortDate(sel.observed_at)}
-            {sel.is_promotion ? " · promo" : ""}
+            {sel.is_promotion ? " · " + t("promo") : ""}
           </Text>
         </View>
       )}
@@ -154,18 +174,18 @@ export function PriceHistoryChart({ points, median }: { points: HistoryPoint[]; 
           <>
             <View style={styles.legendItem}>
               <View style={[styles.key, { backgroundColor: NORMAL }]} />
-              <Text style={type.tiny}>Prix normal</Text>
+              <Text style={type.tiny}>{t("Prix normal")}</Text>
             </View>
             <View style={styles.legendItem}>
               <View style={[styles.key, { backgroundColor: PROMO }]} />
-              <Text style={type.tiny}>Promotion</Text>
+              <Text style={type.tiny}>{t("Promotion")}</Text>
             </View>
           </>
         )}
         {median != null && (
           <View style={styles.legendItem}>
             <View style={styles.lineKey} />
-            <Text style={type.tiny}>Prix habituel {money(median)}</Text>
+            <Text style={type.tiny}>{t("Prix habituel {price}", { price: money(median, currency) })}</Text>
           </View>
         )}
       </View>

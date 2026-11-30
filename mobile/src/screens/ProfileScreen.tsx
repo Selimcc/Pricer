@@ -6,14 +6,20 @@ import { ContributorMeta } from "../components/DealCard";
 import { PlacePicker } from "../components/PlacePicker";
 import { API_KEY, API_URL, FORCE_DEMO_LOCATION } from "../config";
 import { relativeDate } from "../format";
+import { t, tn } from "../i18n";
+import { levelName } from "../labels";
 import { APP_VERSION } from "../platform";
 import { useApp } from "../state";
 import { colors, fonts, radius, space, type } from "../theme";
 import type { Contributions, ReceiptSummary } from "../types";
-import { Button, EmptyState, ErrorBox, Header, Loading, PriceTag, ProductThumb, Row, SectionTitle } from "../ui";
+import { Button, Chip, EmptyState, ErrorBox, Header, Loading, PriceTag, ProductThumb, Row, SectionTitle } from "../ui";
+
+/** Chaque langue est écrite dans sa propre langue, pour qu'on la reconnaisse. */
+const LANGUAGE_NAMES = { fr: "Français", en: "English" }; // i18n-ignore
 
 export function ProfileScreen() {
-  const { userId, push, useDemoLocation, setUseDemoLocation, locationMode, placeLabel, server } = useApp();
+  const { userId, push, useDemoLocation, setUseDemoLocation, locationMode, placeLabel, server, languageSetting, setLanguageSetting } =
+    useApp();
   const [placePicker, setPlacePicker] = useState(false);
   const [data, setData] = useState<Contributions | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +32,7 @@ export function ProfileScreen() {
       setData(await api.contributions(userId));
       api.receipts(userId).then(setReceipts).catch(() => setReceipts([]));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Profil indisponible.");
+      setError(e instanceof Error ? e.message : t("Profil indisponible."));
     }
   }, [userId]);
 
@@ -36,26 +42,28 @@ export function ProfileScreen() {
 
   return (
     <View style={styles.screen}>
-      <Header title="Moi" subtitle="Tes contributions à la communauté" />
+      <Header title={t("Moi")} subtitle={t("Tes contributions à la communauté")} />
       <ScrollView contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={false} onRefresh={load} />}>
         {error && <ErrorBox message={error} onRetry={load} />}
         {!data && !error && <Loading />}
         {data && (
           <>
             <View style={styles.level}>
-              <Text style={styles.levelName}>{data.level.name}</Text>
+              <Text style={styles.levelName}>{levelName(data.level.key, data.level.name)}</Text>
               {data.level.next_name ? (
                 <>
                   <View style={styles.bar}>
                     <View style={[styles.barFill, { width: `${Math.max(4, data.level.progress * 100)}%` }]} />
                   </View>
                   <Text style={styles.levelText}>
-                    Encore {Math.max(0, (data.level.next_at ?? 0) - data.score)} point{(data.level.next_at ?? 0) - data.score > 1 ? "s" : ""}{" "}
-                    pour devenir {data.level.next_name}. Un prix relevé = 1 point, une photo = 1 point, un produit ajouté au catalogue = 2 points.
+                    {tn(Math.max(0, (data.level.next_at ?? 0) - data.score), "Encore {n} point pour devenir {level}.", "Encore {n} points pour devenir {level}.", {
+                      level: levelName(data.level.next_key, data.level.next_name),
+                    })}{" "}
+                    {t("Un prix relevé = 1 point, une photo = 1 point, un produit ajouté au catalogue = 2 points.")}
                   </Text>
                 </>
               ) : (
-                <Text style={styles.levelText}>Le plus haut niveau. Merci pour tout ce que tu partages.</Text>
+                <Text style={styles.levelText}>{t("Le plus haut niveau. Merci pour tout ce que tu partages.")}</Text>
               )}
             </View>
 
@@ -63,31 +71,33 @@ export function ProfileScreen() {
               <ContributorMeta badge={data.reliability} />
               <Text style={type.tiny}>
                 {data.reliability.confirmed > 0
-                  ? `${data.reliability.confirmed} de tes relevés ${data.reliability.confirmed > 1 ? "ont été confirmés" : "a été confirmé"} par d'autres. `
+                  ? tn(data.reliability.confirmed, "{n} de tes relevés a été confirmé par d'autres.", "{n} de tes relevés ont été confirmés par d'autres.") + " "
                   : ""}
-                C'est ce que les autres voient à côté de tes bons plans : plus tes relevés sont confirmés, plus on te fait confiance.
+                {t("C'est ce que les autres voient à côté de tes bons plans : plus tes relevés sont confirmés, plus on te fait confiance.")}
               </Text>
             </View>
 
             <View style={styles.stats}>
-              <Stat value={data.price_count} label={data.price_count > 1 ? "prix relevés" : "prix relevé"} />
-              <Stat value={data.confirmations_received} label={data.confirmations_received > 1 ? "confirmations reçues" : "confirmation reçue"} />
-              <Stat value={data.store_count} label={data.store_count > 1 ? "magasins" : "magasin"} />
+              <Stat value={data.price_count} label={tn(data.price_count, "prix relevé", "prix relevés")} />
+              <Stat value={data.confirmations_received} label={tn(data.confirmations_received, "confirmation reçue", "confirmations reçues")} />
+              <Stat value={data.store_count} label={tn(data.store_count, "magasin", "magasins")} />
             </View>
 
             {data.products_added + data.photos_added > 0 && (
               <Text style={[type.small, { marginTop: space.md }]}>
-                Catalogue : {data.products_added} produit{data.products_added > 1 ? "s" : ""} ajouté
-                {data.products_added > 1 ? "s" : ""}, {data.photos_added} photo{data.photos_added > 1 ? "s" : ""} de produit.
+                {t("Catalogue : {products}, {photos}.", {
+                  products: tn(data.products_added, "{n} produit ajouté", "{n} produits ajoutés"),
+                  photos: tn(data.photos_added, "{n} photo de produit", "{n} photos de produit"),
+                })}
               </Text>
             )}
 
-            <SectionTitle>Tes derniers relevés</SectionTitle>
+            <SectionTitle>{t("Tes derniers relevés")}</SectionTitle>
             {data.recent.length === 0 ? (
               <EmptyState
                 icon="pricetag-outline"
-                title="Aucun relevé pour l'instant"
-                text="Scanne un produit en magasin puis appuie sur « Relever un prix ». C'est ce qui fait vivre l'app."
+                title={t("Aucun relevé pour l'instant")}
+                text={t("Scanne un produit en magasin puis appuie sur « Relever un prix ». C'est ce qui fait vivre l'app.")}
               />
             ) : (
               <View style={styles.list}>
@@ -98,10 +108,10 @@ export function ProfileScreen() {
                       <Text style={type.bodyStrong} numberOfLines={1}>{r.product}</Text>
                       <Text style={type.tiny} numberOfLines={1}>
                         {r.chain} · {relativeDate(r.observed_at)}
-                        {r.confirmations ? ` · confirmé ${r.confirmations}×` : ""}
+                        {r.confirmations ? " · " + t("confirmé {n}×", { n: r.confirmations }) : ""}
                       </Text>
                     </View>
-                    <PriceTag value={r.price} size="sm" />
+                    <PriceTag value={r.price} currency={r.currency} size="sm" />
                   </Pressable>
                 ))}
               </View>
@@ -111,18 +121,18 @@ export function ProfileScreen() {
 
         {receipts.length > 0 && (
           <>
-            <SectionTitle>Tes tickets</SectionTitle>
+            <SectionTitle>{t("Tes tickets")}</SectionTitle>
             <View style={styles.list}>
               {receipts.slice(0, 10).map((r) => (
                 <Pressable key={r.id} style={styles.row} onPress={() => push({ name: "receipt", id: r.id })}>
                   <View style={{ flex: 1 }}>
-                    <Text style={type.bodyStrong} numberOfLines={1}>{r.chain ?? "Magasin à préciser"}</Text>
+                    <Text style={type.bodyStrong} numberOfLines={1}>{r.chain ?? t("Magasin à préciser")}</Text>
                     <Text style={type.tiny}>
-                      {relativeDate(r.purchased_at ?? r.created_at)} · {r.lines} ligne{r.lines > 1 ? "s" : ""}
+                      {relativeDate(r.purchased_at ?? r.created_at)} · {tn(r.lines, "{n} ligne", "{n} lignes")}
                     </Text>
                   </View>
                   <Text style={[type.tiny, { color: r.status === "published" ? colors.good : colors.bad }]}>
-                    {r.status === "published" ? "Publié" : "À finir"}
+                    {r.status === "published" ? t("Publié") : t("À finir")}
                   </Text>
                 </Pressable>
               ))}
@@ -130,15 +140,23 @@ export function ProfileScreen() {
           </>
         )}
 
-        <SectionTitle>Réglages</SectionTitle>
+        <SectionTitle>{t("Réglages")}</SectionTitle>
         <View style={styles.list}>
+          <View style={styles.setting}>
+            <Text style={type.bodyStrong}>{t("Langue")}</Text>
+            <Row style={{ flexWrap: "wrap", marginTop: space.xs }}>
+              <Chip label={t("Comme le téléphone")} selected={languageSetting === "auto"} onPress={() => setLanguageSetting("auto")} />
+              <Chip label={LANGUAGE_NAMES.fr} selected={languageSetting === "fr"} onPress={() => setLanguageSetting("fr")} />
+              <Chip label={LANGUAGE_NAMES.en} selected={languageSetting === "en"} onPress={() => setLanguageSetting("en")} />
+            </Row>
+          </View>
           <Row style={styles.setting}>
             <View style={{ flex: 1 }}>
-              <Text style={type.bodyStrong}>Position de démo</Text>
+              <Text style={type.bodyStrong}>{t("Position de démo")}</Text>
               <Text style={type.tiny}>
                 {FORCE_DEMO_LOCATION
-                  ? "Forcée par EXPO_PUBLIC_DEMO_LOCATION."
-                  : "Fait comme si tu étais à Paris centre, pour tester sans te déplacer."}
+                  ? t("Forcée par EXPO_PUBLIC_DEMO_LOCATION.")
+                  : t("Fait comme si tu étais à Paris centre, pour tester sans te déplacer.")}
               </Text>
             </View>
             <Switch
@@ -150,39 +168,40 @@ export function ProfileScreen() {
           </Row>
           <View style={styles.setting}>
             <Row style={{ justifyContent: "space-between" }}>
-              <Text style={type.bodyStrong}>Où chercher les prix</Text>
-              <Pressable onPress={() => setPlacePicker(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Changer le lieu">
-                <Text style={[type.small, { color: colors.ink, fontFamily: fonts.semibold }]}>Changer</Text>
+              <Text style={type.bodyStrong}>{t("Où chercher les prix")}</Text>
+              <Pressable onPress={() => setPlacePicker(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel={t("Changer le lieu")}>
+                <Text style={[type.small, { color: colors.ink, fontFamily: fonts.semibold }]}>{t("Changer")}</Text>
               </Pressable>
             </Row>
             <Text style={type.tiny}>
               {locationMode === "gps"
-                ? `Ta position${placeLabel ? ` (${placeLabel})` : ""}`
+                ? placeLabel
+                  ? t("Ta position ({place})", { place: placeLabel })
+                  : t("Ta position")
                 : locationMode === "manual"
-                  ? `Ville choisie : ${placeLabel ?? "?"}`
+                  ? t("Ville choisie : {place}", { place: placeLabel ?? "?" })
                   : locationMode === "demo"
-                    ? "Position de démo (Paris centre)"
+                    ? t("Position de démo (Paris centre)")
                     : locationMode === "denied"
-                      ? "Localisation refusée ou indisponible : choisis une ville"
-                      : "Localisation en cours…"}
+                      ? t("Localisation refusée ou indisponible : choisis une ville")
+                      : t("Localisation en cours…")}
             </Text>
           </View>
           <ServerSetting />
           <View style={styles.setting}>
-            <Text style={type.bodyStrong}>Identifiant anonyme</Text>
-            <Text style={type.tiny}>{userId}. Aucun compte, aucune donnée personnelle.</Text>
+            <Text style={type.bodyStrong}>{t("Identifiant anonyme")}</Text>
+            <Text style={type.tiny}>{t("{id}. Aucun compte, aucune donnée personnelle.", { id: userId })}</Text>
           </View>
           <View style={[styles.setting, { borderBottomWidth: 0 }]}>
-            <Text style={type.bodyStrong}>Version</Text>
+            <Text style={type.bodyStrong}>{t("Version")}</Text>
             <Text style={type.tiny}>
-              Pricer {APP_VERSION}
-              {server ? ` · serveur ${server.version}` : ""}
+              {t("Pricer {version}", { version: APP_VERSION })}
+              {server ? " · " + t("serveur {version}", { version: server.version }) : ""}
             </Text>
           </View>
         </View>
         <Text style={[type.tiny, { marginTop: space.lg }]}>
-          Prix : communauté Pricer et Open Prices (Open Food Facts). Magasins : © contributeurs OpenStreetMap. Données sous
-          licence ODbL.
+          {t("Prix : communauté Pricer et Open Prices (Open Food Facts). Magasins : © contributeurs OpenStreetMap. Données sous licence ODbL.")}
         </Text>
       </ScrollView>
       <PlacePicker visible={placePicker} onClose={() => setPlacePicker(false)} />
@@ -210,7 +229,7 @@ function ServerSetting() {
   async function save() {
     const url = value.trim().replace(/\/$/, "");
     if (!/^https?:\/\/.+/.test(url)) {
-      showToast("L'adresse doit commencer par http:// ou https://", "error");
+      showToast(t("L'adresse doit commencer par http:// ou https://"), "error");
       return;
     }
     const previous = { url: serverUrl, key: apiKey };
@@ -220,17 +239,22 @@ function ServerSetting() {
     try {
       const h = await api.health();
       await api.ping(); // la clé est-elle acceptée ?
-      showToast(`Serveur joignable (API ${h.version}${h.hosting === "vercel" ? ", en ligne" : ""}).`, "success");
+      showToast(
+        h.hosting === "vercel"
+          ? t("Serveur joignable (API {version}, en ligne).", { version: h.version })
+          : t("Serveur joignable (API {version}).", { version: h.version }),
+        "success",
+      );
       setEditing(false);
     } catch (e) {
       setServerUrl(previous.url === API_URL ? null : previous.url);
       setApiKeyOverride(previous.key === API_KEY ? null : previous.key);
       const message =
         e instanceof ApiError && e.code === "api_key_required"
-          ? "Serveur joignable, mais la clé d'accès est refusée."
+          ? t("Serveur joignable, mais la clé d'accès est refusée.")
           : e instanceof Error
             ? e.message
-            : "Serveur injoignable.";
+            : t("Serveur injoignable.");
       showToast(message, "error");
     } finally {
       setTesting(false);
@@ -240,10 +264,10 @@ function ServerSetting() {
   return (
     <View style={styles.setting}>
       <Row style={{ justifyContent: "space-between" }}>
-        <Text style={type.bodyStrong}>Serveur</Text>
+        <Text style={type.bodyStrong}>{t("Serveur")}</Text>
         {!editing && (
-          <Pressable onPress={startEditing} hitSlop={8} accessibilityRole="button" accessibilityLabel="Modifier le serveur">
-            <Text style={[type.small, { color: colors.ink, fontFamily: fonts.semibold }]}>Modifier</Text>
+          <Pressable onPress={startEditing} hitSlop={8} accessibilityRole="button" accessibilityLabel={t("Modifier le serveur")}>
+            <Text style={[type.small, { color: colors.ink, fontFamily: fonts.semibold }]}>{t("Modifier")}</Text>
           </Pressable>
         )}
       </Row>
@@ -258,7 +282,7 @@ function ServerSetting() {
             placeholder="https://ton-api.vercel.app"
             placeholderTextColor={colors.muted}
             style={styles.serverInput}
-            accessibilityLabel="Adresse du serveur"
+            accessibilityLabel={t("Adresse du serveur")}
           />
           <TextInput
             value={key}
@@ -266,22 +290,21 @@ function ServerSetting() {
             autoCapitalize="none"
             autoCorrect={false}
             secureTextEntry
-            placeholder="Clé d'accès (APP_API_KEY)"
+            placeholder={t("Clé d'accès (APP_API_KEY)")}
             placeholderTextColor={colors.muted}
             style={styles.serverInput}
-            accessibilityLabel="Clé d'accès"
+            accessibilityLabel={t("Clé d'accès")}
           />
           <Text style={type.tiny}>
-            En ligne : l'adresse Vercel de l'API et sa clé. Serveur maison : l'adresse Wi-Fi du PC (http://192.168…) ou celle
-            du tunnel affichée par « docker compose logs tunnel ».
+            {t("En ligne : l'adresse Vercel de l'API et sa clé. Serveur maison : l'adresse Wi-Fi du PC (http://192.168…) ou celle du tunnel affichée par « docker compose logs tunnel ».")}
           </Text>
           <Row>
-            <Button label="Tester et enregistrer" compact onPress={save} loading={testing} style={{ flex: 1 }} />
-            <Button label="Annuler" variant="ghost" compact onPress={() => setEditing(false)} />
+            <Button label={t("Tester et enregistrer")} compact onPress={save} loading={testing} style={{ flex: 1 }} />
+            <Button label={t("Annuler")} variant="ghost" compact onPress={() => setEditing(false)} />
           </Row>
           {(serverUrl !== API_URL || apiKey !== API_KEY) && (
             <Button
-              label="Revenir aux réglages par défaut"
+              label={t("Revenir aux réglages par défaut")}
               variant="ghost"
               compact
               onPress={() => {
@@ -295,7 +318,7 @@ function ServerSetting() {
       ) : (
         <Text style={type.tiny}>
           {serverUrl}
-          {apiKey ? " · clé d'accès enregistrée" : ""}
+          {apiKey ? " · " + t("clé d'accès enregistrée") : ""}
         </Text>
       )}
     </View>

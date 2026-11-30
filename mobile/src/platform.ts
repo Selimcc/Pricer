@@ -13,7 +13,7 @@ export function isStandalone(): boolean {
   if (!isWeb || typeof window === "undefined") return false;
   return (
     (navigator as IosNavigator).standalone === true ||
-    (typeof window.matchMedia === "function" && window.matchMedia("(display-mode: standalone)").matches)
+    (typeof window.matchMedia === "function" && window.matchMedia("(display-mode: standalone)").matches) // i18n-ignore
   );
 }
 

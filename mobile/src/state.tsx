@@ -8,6 +8,7 @@ import { API_KEY, DEMO_COORDS, FORCE_DEMO_LOCATION } from "./config";
 import { reportError, setErrorContext } from "./errors";
 import { cityName, type Place } from "./geo";
 import { backScreen, pushScreen, replaceScreen, resetScreens, startHistory } from "./history";
+import { type Language, type LanguageSetting, language as currentLanguage, setLanguage, t, tn } from "./i18n";
 import { useOnline } from "./network";
 import { flushOutbox as sendOutbox, onOutboxChange, pendingCount as readPendingCount } from "./outbox";
 import { isWeb } from "./platform";
@@ -83,6 +84,11 @@ type AppState = {
 
   listVersion: number;
   bumpList: () => void;
+
+  /** Langue de l'app ; le réglage « auto » suit celle du téléphone */
+  language: Language;
+  languageSetting: LanguageSetting;
+  setLanguageSetting: (v: LanguageSetting) => void;
 };
 
 const Ctx = createContext<AppState | null>(null);
@@ -94,9 +100,8 @@ const KEYS = {
   server: "pricer.serverUrl",
   apiKey: "pricer.apiKey",
   place: "pricer.place",
+  language: "pricer.language",
 };
-
-const DEMO_LABEL = "Paris centre (démo)";
 
 const newUserId = () => `u-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
@@ -132,6 +137,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [listVersion, setListVersion] = useState(0);
   const [pendingCount, setPendingCount] = useState(0);
   const [updateReady, setUpdateReady] = useState(false);
+  const [language, setLanguageState] = useState<Language>(currentLanguage());
+  const [languageSetting, setLanguageSettingState] = useState<LanguageSetting>("auto");
   const online = useOnline();
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const stackRef = useRef(stack);
@@ -147,6 +154,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           await AsyncStorage.setItem(KEYS.user, id);
         }
         setUserId(id);
+        const savedLanguage = await AsyncStorage.getItem(KEYS.language);
+        if (savedLanguage === "fr" || savedLanguage === "en") {
+          setLanguage(savedLanguage);
+          setLanguageSettingState(savedLanguage);
+        } else {
+          setLanguage("auto");
+        }
+        setLanguageState(currentLanguage());
         const stored = await AsyncStorage.getItem(KEYS.recent);
         if (stored) setRecent(JSON.parse(stored));
         if (!FORCE_DEMO_LOCATION) setDemo((await AsyncStorage.getItem(KEYS.demo)) === "true");
@@ -271,16 +286,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       : locationMode === "gps"
         ? gpsCity
         : locationMode === "demo"
-          ? DEMO_LABEL
+          ? t("Paris centre (démo)")
           : null;
 
   // Position inconnue ou position de démo : les prix sont cherchés autour de Paris centre, on le dit.
   const around =
     locationMode === "manual" && manualPlace
-      ? `autour de ${manualPlace.label}`
+      ? t("autour de {place}", { place: manualPlace.label })
       : locationMode === "demo" || locationMode === "denied"
-        ? "autour de Paris centre"
-        : "autour de toi";
+        ? t("autour de Paris centre")
+        : t("autour de toi");
 
   const setUseDemoLocation = useCallback((v: boolean) => {
     setDemo(v);
@@ -345,9 +360,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const flushOutbox = useCallback(async () => {
     try {
       const { sent, rejected } = await sendOutbox();
-      if (sent.length === 1) showToast(`Relevé envoyé : ${sent[0].productName}, ${sent[0].storeName}.`, "success");
-      else if (sent.length > 1) showToast(`${sent.length} relevés faits hors ligne sont en ligne.`, "success");
-      if (rejected.length) showToast(`Relevé non publié (${rejected[0].item.productName}) : ${rejected[0].message}`, "error");
+      if (sent.length === 1) {
+        showToast(t("Relevé envoyé : {product}, {store}.", { product: sent[0].productName, store: sent[0].storeName }), "success");
+      } else if (sent.length > 1) {
+        showToast(tn(sent.length, "{n} relevé fait hors ligne est en ligne.", "{n} relevés faits hors ligne sont en ligne."), "success");
+      }
+      if (rejected.length) {
+        showToast(t("Relevé non publié ({product}) : {reason}", { product: rejected[0].item.productName, reason: rejected[0].message }), "error");
+      }
     } catch (e) {
       reportError(e);
     }
@@ -411,6 +431,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const bumpList = useCallback(() => setListVersion((v) => v + 1), []);
+
+  const setLanguageSetting = useCallback((v: LanguageSetting) => {
+    setLanguage(v);
+    setLanguageSettingState(v);
+    setLanguageState(currentLanguage());
+    if (v === "auto") AsyncStorage.removeItem(KEYS.language).catch(() => {});
+    else AsyncStorage.setItem(KEYS.language, v).catch(() => {});
+  }, []);
   const applyUpdate = useCallback(() => installUpdate(), []);
 
   const value = useMemo<AppState>(
@@ -451,11 +479,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       rememberProduct,
       listVersion,
       bumpList,
+      language,
+      languageSetting,
+      setLanguageSetting,
     }),
     [ready, userId, coords, locationMode, placeLabel, around, refreshLocation, locateNow, choosePlace, switchToGps, useDemoLocation,
       setUseDemoLocation, serverUrl, setServerUrl, apiKey, setApiKeyOverride, access, server, checkServer, online, pendingCount,
       flushOutbox, updateReady, applyUpdate, tab, setTab, stack, push, pop, replace, toast, showToast, recent, rememberProduct,
-      listVersion, bumpList],
+      listVersion, bumpList, language, languageSetting, setLanguageSetting],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

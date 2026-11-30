@@ -9,6 +9,7 @@ import { AppModal } from "../components/AppModal";
 import { ProductPicker } from "../components/ProductPicker";
 import { ProofCamera } from "../components/ProofCamera";
 import { distance, money } from "../format";
+import { formatNumber, locale, t, tn } from "../i18n";
 import { useApp } from "../state";
 import { colors, fonts, radius, space, type } from "../theme";
 import type { Receipt, ReceiptLine, Store } from "../types";
@@ -43,7 +44,7 @@ export function ReceiptScreen({ id }: { id?: number }) {
       // L'identifiant passe dans la route : on retrouve le ticket après un détour (création de produit…)
       replace({ name: "receipt", id: created.id });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Le ticket n'a pas pu être lu.");
+      setError(e instanceof Error ? e.message : t("Le ticket n'a pas pu être lu."));
     } finally {
       setReading(false);
     }
@@ -55,11 +56,11 @@ export function ReceiptScreen({ id }: { id?: number }) {
       setReceipt(await api.updateReceiptLine(receipt.id, line.id, userId, data));
     } catch (e) {
       if (e instanceof ApiError && e.code === "product_not_found" && data.ean) {
-        showToast("Produit inconnu : ajoute-le, puis associe-le à la ligne.", "info");
+        showToast(t("Produit inconnu : ajoute-le, puis associe-le à la ligne."), "info");
         push({ name: "createProduct", ean: data.ean });
         return;
       }
-      showToast(e instanceof Error ? e.message : "Modification impossible.", "error");
+      showToast(e instanceof Error ? e.message : t("Modification impossible."), "error");
     }
   }
 
@@ -69,7 +70,7 @@ export function ReceiptScreen({ id }: { id?: number }) {
     try {
       setReceipt(await api.updateReceipt(receipt.id, userId, { store_id: store.id }));
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "Magasin non enregistré.", "error");
+      showToast(e instanceof Error ? e.message : t("Magasin non enregistré."), "error");
     }
   }
 
@@ -79,10 +80,10 @@ export function ReceiptScreen({ id }: { id?: number }) {
     try {
       const r = await api.publishReceipt(receipt.id, userId);
       setReceipt(r);
-      setDone(r.message ?? "Prix publiés.");
+      setDone(r.message ?? t("Prix publiés."));
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "Publication impossible.", "error");
+      showToast(e instanceof Error ? e.message : t("Publication impossible."), "error");
     } finally {
       setPublishing(false);
     }
@@ -90,15 +91,17 @@ export function ReceiptScreen({ id }: { id?: number }) {
 
   const toPublish = receipt?.lines.filter((l) => l.status === "pending" && l.product && !l.is_weighted).length ?? 0;
   const toReview = receipt?.lines.filter((l) => l.status === "pending" && !l.product).length ?? 0;
+  // Prix du ticket dans la monnaie du magasin
+  const currency = receipt?.store?.currency ?? "EUR";
 
   return (
     <View style={styles.screen}>
       <Header
-        title="Ticket de caisse"
+        title={t("Ticket de caisse")}
         subtitle={
           receipt
-            ? [receipt.purchased_at && new Date(receipt.purchased_at).toLocaleDateString("fr-FR"),
-               receipt.total != null && `total ${money(receipt.total)}`].filter(Boolean).join(" · ") || undefined
+            ? [receipt.purchased_at && new Date(receipt.purchased_at).toLocaleDateString(locale()),
+               receipt.total != null && t("total {amount}", { amount: money(receipt.total, currency) })].filter(Boolean).join(" · ") || undefined
             : undefined
         }
         onBack={pop}
@@ -107,33 +110,33 @@ export function ReceiptScreen({ id }: { id?: number }) {
       {unavailable ? (
         <EmptyState
           icon="receipt-outline"
-          title="Bientôt disponible"
-          text="La lecture des tickets de caisse n'est pas encore activée sur le serveur. En attendant, scanne tes produits un par un."
-          action={<Button label="Revenir" variant="secondary" onPress={pop} />}
+          title={t("Bientôt disponible")}
+          text={t("La lecture des tickets de caisse n'est pas encore activée sur le serveur. En attendant, scanne tes produits un par un.")}
+          action={<Button label={t("Revenir")} variant="secondary" onPress={pop} />}
         />
       ) : reading ? (
-        <Loading text="Lecture du ticket… quelques secondes." />
+        <Loading text={t("Lecture du ticket… quelques secondes.")} />
       ) : error && !receipt ? (
         <View style={{ padding: space.lg, gap: space.md }}>
           <ErrorBox message={error} />
-          <Button label="Reprendre la photo" icon="camera" onPress={() => setCameraOpen(true)} />
+          <Button label={t("Reprendre la photo")} icon="camera" onPress={() => setCameraOpen(true)} />
         </View>
       ) : !receipt ? (
         <EmptyState
           icon="receipt-outline"
-          title="Un ticket, des dizaines de prix"
-          text="Photographie ton ticket de caisse : on lit chaque ligne, tu valides, et tous les prix sont partagés d'un coup. La photo reste privée."
-          action={<Button label="Photographier le ticket" icon="camera" onPress={() => setCameraOpen(true)} />}
+          title={t("Un ticket, des dizaines de prix")}
+          text={t("Photographie ton ticket de caisse : on lit chaque ligne, tu valides, et tous les prix sont partagés d'un coup. La photo reste privée.")}
+          action={<Button label={t("Photographier le ticket")} icon="camera" onPress={() => setCameraOpen(true)} />}
         />
       ) : done ? (
         <EmptyState
           icon="checkmark-circle-outline"
-          title="Merci !"
+          title={t("Merci !")}
           text={done}
           action={
             <View style={{ gap: space.sm }}>
-              <Button label="Scanner un autre ticket" icon="camera" onPress={() => replace({ name: "receipt" })} />
-              <Button label="Terminé" variant="secondary" onPress={pop} />
+              <Button label={t("Scanner un autre ticket")} icon="camera" onPress={() => replace({ name: "receipt" })} />
+              <Button label={t("Terminé")} variant="secondary" onPress={pop} />
             </View>
           }
         />
@@ -145,17 +148,17 @@ export function ReceiptScreen({ id }: { id?: number }) {
               <Ionicons name="storefront-outline" size={22} color={receipt.store ? colors.ink : colors.bad} />
               <View style={{ flex: 1 }}>
                 <Text style={type.bodyStrong}>
-                  {receipt.store ? receipt.store.chain : "Dans quel magasin ?"}
+                  {receipt.store ? receipt.store.chain : t("Dans quel magasin ?")}
                 </Text>
                 <Text style={type.tiny} numberOfLines={1}>
                   {receipt.store
                     ? [receipt.store.name !== receipt.store.chain ? receipt.store.name : null, receipt.store.city].filter(Boolean).join(", ")
                     : receipt.detected_chain
-                      ? `Enseigne lue sur le ticket : ${receipt.detected_chain}. Choisis le magasin exact.`
-                      : "Choisis le magasin pour publier les prix."}
+                      ? t("Enseigne lue sur le ticket : {chain}. Choisis le magasin exact.", { chain: receipt.detected_chain })
+                      : t("Choisis le magasin pour publier les prix.")}
                 </Text>
               </View>
-              <Text style={styles.change}>{receipt.store ? "Changer" : "Choisir"}</Text>
+              <Text style={styles.change}>{receipt.store ? t("Changer") : t("Choisir")}</Text>
             </Pressable>
 
             {receipt.warning && (
@@ -166,8 +169,9 @@ export function ReceiptScreen({ id }: { id?: number }) {
             )}
 
             <Text style={[type.small, { marginTop: space.lg, marginBottom: space.sm }]}>
-              {receipt.counts.lines} ligne{receipt.counts.lines > 1 ? "s" : ""} lue{receipt.counts.lines > 1 ? "s" : ""}
-              {toReview ? ` · ${toReview} à associer` : ""}. Vérifie les produits reconnus, associe les autres ou ignore-les.
+              {tn(receipt.counts.lines, "{n} ligne lue", "{n} lignes lues")}
+              {toReview ? " · " + t("{n} à associer", { n: toReview }) : ""}.{" "}
+              {t("Vérifie les produits reconnus, associe les autres ou ignore-les.")}
             </Text>
 
             <View style={styles.lines}>
@@ -175,6 +179,7 @@ export function ReceiptScreen({ id }: { id?: number }) {
                 <LineRow
                   key={line.id}
                   line={line}
+                  currency={currency}
                   onPick={() => setPicking(line)}
                   onIgnore={() => updateLine(line, { status: "ignored" })}
                   onRestore={() => updateLine(line, { status: "pending" })}
@@ -183,20 +188,20 @@ export function ReceiptScreen({ id }: { id?: number }) {
             </View>
 
             <Text style={[type.tiny, { marginTop: space.lg }]}>
-              Seuls les prix sont partagés : la photo du ticket n'est jamais publiée.
+              {t("Seuls les prix sont partagés : la photo du ticket n'est jamais publiée.")}
             </Text>
           </ScrollView>
 
           <View style={[styles.footer, { paddingBottom: insets.bottom + space.md }]}>
             <Button
-              label={toPublish ? `Publier ${toPublish} prix` : "Rien à publier pour l'instant"}
+              label={toPublish ? tn(toPublish, "Publier {n} prix", "Publier {n} prix") : t("Rien à publier pour l'instant")}
               icon="checkmark"
               onPress={publish}
               loading={publishing}
               disabled={!toPublish || !receipt.store}
             />
             {!receipt.store && toPublish > 0 && (
-              <Text style={[type.tiny, { textAlign: "center", color: colors.bad }]}>Choisis d'abord le magasin.</Text>
+              <Text style={[type.tiny, { textAlign: "center", color: colors.bad }]}>{t("Choisis d'abord le magasin.")}</Text>
             )}
           </View>
         </>
@@ -207,6 +212,7 @@ export function ReceiptScreen({ id }: { id?: number }) {
         visible={!!picking}
         label={picking?.label ?? ""}
         price={picking?.effective_unit_price ?? 0}
+        currency={currency}
         onClose={() => setPicking(null)}
         onIgnore={() => {
           if (picking) updateLine(picking, { status: "ignored" });
@@ -224,11 +230,13 @@ export function ReceiptScreen({ id }: { id?: number }) {
 
 function LineRow({
   line,
+  currency,
   onPick,
   onIgnore,
   onRestore,
 }: {
   line: ReceiptLine;
+  currency: string;
   onPick: () => void;
   onIgnore: () => void;
   onRestore: () => void;
@@ -241,29 +249,34 @@ function LineRow({
           <Text style={styles.receiptText} numberOfLines={2}>{line.label}</Text>
           <Text style={type.tiny}>
             {line.is_weighted
-              ? `${line.quantity.toString().replace(".", ",")} kg × ${money(line.unit_price)}/kg`
+              ? `${formatNumber(line.quantity)} kg × ${money(line.unit_price, currency)}/kg` // i18n-ignore
               : line.quantity > 1
-                ? `${line.quantity} × ${money(line.unit_price)}`
-                : "1 article"}
-            {line.discount ? ` · ${line.discount_label ?? "remise"} −${money(line.discount)}` : ""}
+                ? `${line.quantity} × ${money(line.unit_price, currency)}`
+                : t("1 article")}
+            {line.discount ? ` · ${line.discount_label ?? t("remise")} −${money(line.discount, currency)}` : ""}
           </Text>
         </View>
-        <PriceTag value={line.is_weighted ? line.line_total : line.effective_unit_price} size="sm" tone={muted ? "muted" : "ink"} />
+        <PriceTag
+          value={line.is_weighted ? line.line_total : line.effective_unit_price}
+          currency={currency}
+          size="sm"
+          tone={muted ? "muted" : "ink"}
+        />
       </Row>
 
       {line.status === "published" ? (
         <Row style={styles.matchRow}>
           <Ionicons name="checkmark-circle" size={18} color={colors.good} />
           <Text style={[type.small, { color: colors.good, flex: 1 }]} numberOfLines={1}>
-            Publié : {line.product?.name}
+            {t("Publié : {product}", { product: line.product?.name })}
           </Text>
         </Row>
       ) : line.is_weighted ? (
-        <Text style={[type.tiny, styles.matchRow]}>Article au poids : bientôt pris en charge.</Text>
+        <Text style={[type.tiny, styles.matchRow]}>{t("Article au poids : bientôt pris en charge.")}</Text>
       ) : muted ? (
         <Row style={styles.matchRow}>
-          <Text style={[type.tiny, { flex: 1 }]}>Ligne ignorée</Text>
-          <Button label="Rétablir" variant="ghost" compact onPress={onRestore} />
+          <Text style={[type.tiny, { flex: 1 }]}>{t("Ligne ignorée")}</Text>
+          <Button label={t("Rétablir")} variant="ghost" compact onPress={onRestore} />
         </Row>
       ) : line.product ? (
         <Pressable onPress={onPick} style={styles.matchRow}>
@@ -271,15 +284,19 @@ function LineRow({
           <View style={{ flex: 1 }}>
             <Text style={type.bodyStrong} numberOfLines={1}>{line.product.name}</Text>
             <Text style={[type.tiny, line.match_source === "fuzzy" && { color: colors.inkSoft }]}>
-              {line.match_source === "mapping" ? "Reconnu grâce à la communauté" : line.match_source === "fuzzy" ? "Suggestion : vérifie" : "Associé par toi"}
+              {line.match_source === "mapping"
+                ? t("Reconnu grâce à la communauté")
+                : line.match_source === "fuzzy"
+                  ? t("Suggestion : vérifie")
+                  : t("Associé par toi")}
             </Text>
           </View>
-          <Text style={styles.change}>Changer</Text>
+          <Text style={styles.change}>{t("Changer")}</Text>
         </Pressable>
       ) : (
         <Row style={styles.matchRow}>
-          <Button label="Associer un produit" icon="link-outline" compact onPress={onPick} style={{ flex: 1 }} />
-          <IconButton icon="eye-off-outline" label="Ignorer cette ligne" onPress={onIgnore} size={40} />
+          <Button label={t("Associer un produit")} icon="link-outline" compact onPress={onPick} style={{ flex: 1 }} />
+          <IconButton icon="eye-off-outline" label={t("Ignorer cette ligne")} onPress={onIgnore} size={40} />
         </Row>
       )}
     </View>
@@ -311,13 +328,13 @@ function StorePicker({
     <AppModal visible={visible} onClose={onClose}>
       <View style={[styles.screen, Platform.OS === "android" && { paddingTop: insets.top }]}>
         <View style={styles.pickerHead}>
-          <Text style={[type.heading, { flex: 1 }]}>Magasin du ticket</Text>
-          <IconButton icon="close" label="Fermer" onPress={onClose} />
+          <Text style={[type.heading, { flex: 1 }]}>{t("Magasin du ticket")}</Text>
+          <IconButton icon="close" label={t("Fermer")} onPress={onClose} />
         </View>
         <ScrollView contentContainerStyle={styles.body}>
           {error && <ErrorBox message={error} />}
           {!stores && !error && <Loading />}
-          {stores?.length === 0 && <Text style={type.small}>Aucun magasin connu à moins de 5 km de ta position.</Text>}
+          {stores?.length === 0 && <Text style={type.small}>{t("Aucun magasin connu à moins de 5 km de ta position.")}</Text>}
           <View style={styles.lines}>
             {stores?.map((s) => (
               <Pressable key={s.id} onPress={() => onPick(s)} style={styles.storeRow}>

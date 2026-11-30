@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { api } from "../api";
 import { isValidBarcode, money } from "../format";
+import { t } from "../i18n";
 import { isWeb } from "../platform";
 import { colors, fonts, radius, space, type } from "../theme";
 import type { Product } from "../types";
@@ -22,6 +23,7 @@ export function ProductPicker({
   visible,
   label,
   price,
+  currency = "EUR",
   onPick,
   onIgnore,
   onClose,
@@ -29,6 +31,7 @@ export function ProductPicker({
   visible: boolean;
   label: string;
   price: number;
+  currency?: string;
   onPick: (ean: string) => void;
   onIgnore: () => void;
   onClose: () => void;
@@ -81,12 +84,12 @@ export function ProductPicker({
       <View style={[styles.sheet, Platform.OS === "android" && { paddingTop: insets.top }]}>
         <View style={styles.head}>
           <View style={{ flex: 1 }}>
-            <Text style={type.heading}>Quel produit ?</Text>
+            <Text style={type.heading}>{t("Quel produit ?")}</Text>
             <Text style={styles.receiptLabel} numberOfLines={1}>
-              {label} · {money(price)}
+              {label} · {money(price, currency)}
             </Text>
           </View>
-          <IconButton icon="close" label="Fermer" onPress={onClose} />
+          <IconButton icon="close" label={t("Fermer")} onPress={onClose} />
         </View>
 
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
@@ -94,12 +97,12 @@ export function ProductPicker({
             <View style={styles.cameraBox}>
               <BarcodeCamera style={StyleSheet.absoluteFill} onScan={onScan} />
               <View style={styles.cameraHint}>
-                <Text style={styles.cameraHintText}>Vise le code-barres de l'article</Text>
+                <Text style={styles.cameraHintText}>{t("Vise le code-barres de l'article")}</Text>
               </View>
             </View>
           ) : (
             <Button
-              label="Scanner l'article"
+              label={t("Scanner l'article")}
               icon="barcode-outline"
               onPress={async () => {
                 if (!isWeb && !permission?.granted) {
@@ -111,16 +114,16 @@ export function ProductPicker({
             />
           )}
 
-          <Text style={[type.bodyStrong, { marginTop: space.xl }]}>Ou cherche-le</Text>
+          <Text style={[type.bodyStrong, { marginTop: space.xl }]}>{t("Ou cherche-le")}</Text>
           <View style={styles.search}>
             <Ionicons name="search" size={18} color={colors.muted} />
             <TextInput
               value={query}
-              onChangeText={(t) => {
-                setQuery(t);
-                search(t);
+              onChangeText={(value) => {
+                setQuery(value);
+                search(value);
               }}
-              placeholder="Nom ou marque"
+              placeholder={t("Nom ou marque")}
               placeholderTextColor={colors.muted}
               style={styles.searchInput}
               autoCapitalize="none"
@@ -141,12 +144,12 @@ export function ProductPicker({
             </View>
           ) : query.trim().length >= 2 ? (
             <Text style={[type.small, { marginTop: space.sm }]}>
-              Pas trouvé dans le catalogue : scanne l'article, il sera ajouté automatiquement.
+              {t("Pas trouvé dans le catalogue : scanne l'article, il sera ajouté automatiquement.")}
             </Text>
           ) : null}
 
           <Button
-            label="Ignorer cette ligne"
+            label={t("Ignorer cette ligne")}
             variant="ghost"
             icon="eye-off-outline"
             onPress={onIgnore}

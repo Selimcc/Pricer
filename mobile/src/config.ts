@@ -1,4 +1,4 @@
-export const APP_NAME = "Pricer";
+export const APP_NAME = "Pricer"; // i18n-ignore
 
 /** API en ligne (Vercel + Neon). */
 export const DEFAULT_API_URL = "https://pricer-nine.vercel.app";
