@@ -7,12 +7,11 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.db import get_db
 from app.models import ObservationVote, PriceObservation, Product, Store
-from app.routers.deps import api_error, require_product
+from app.routers.deps import api_error, read_image, require_product, store_public_photo
 from app.schemas import ObservationCreate, VoteCreate
 from app.services import geo, pricing, ratelimit
 from app.services.providers.open_prices import PROMOTION_LABELS
 from app.services.scoring import confidence_for, haversine_km
-from app.services.storage import ALLOWED_TYPES, storage
 
 router = APIRouter(prefix="/observations", tags=["Relevés de prix"])
 
@@ -82,7 +81,7 @@ def create_observation(payload: ObservationCreate, db: Session = Depends(get_db)
     if not store:
         raise api_error(404, "store_not_found", "Magasin introuvable.")
 
-    if not ratelimit.allow(f"obs:{payload.user_id}", settings.max_contributions_per_hour):
+    if not ratelimit.observations_allowed(db, payload.user_id, settings.max_contributions_per_hour):
         raise api_error(429, "rate_limited", "Beaucoup de relevés en peu de temps. Réessaie un peu plus tard.")
 
     # Présence en magasin : on refuse seulement si c'est clairement impossible,
@@ -158,13 +157,8 @@ async def upload_proof(observation_id: int, file: UploadFile = File(...), user_i
         raise api_error(404, "observation_not_found", "Relevé introuvable.")
     if obs.user_id != user_id:
         raise api_error(403, "not_owner", "Seul l'auteur du relevé peut ajouter sa preuve.")
-    content_type = (file.content_type or "").lower()
-    if content_type not in ALLOWED_TYPES:
-        raise api_error(415, "bad_image", "Format d'image non pris en charge (JPEG, PNG ou WebP).")
-    data = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
-    if len(data) > settings.max_upload_mb * 1024 * 1024:
-        raise api_error(413, "image_too_large", f"Photo trop lourde (max {settings.max_upload_mb} Mo).")
-    obs.proof_image_url = storage.save(data, content_type)
+    data = await read_image(file)
+    obs.proof_image_url = store_public_photo(data, "proofs")
     db.commit()
     return {"id": obs.id, "proof_image_url": obs.proof_image_url}
 

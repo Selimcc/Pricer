@@ -18,15 +18,15 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.db import get_db
 from app.models import PriceObservation, Product, Receipt, ReceiptLine, Store
-from app.routers.deps import api_error, resolve_product
+from app.routers.deps import api_error, read_image, resolve_product
 from app.routers.stores import store_out
 from app.schemas import ProductOut
 from app.schemas.schemas import USER_ID_PATTERN, ReceiptAction, ReceiptLineUpdate, ReceiptUpdate
 from app.services import geo, osm, pricing, ratelimit
 from app.services.receipts import matching
-from app.services.receipts.ocr import OcrUnavailable, extract_text
+from app.services.receipts.ocr import OcrFailed, OcrUnavailable, extract_text
 from app.services.receipts.parser import ParsedLine, detect_chain, parse_receipt_text, strip_accents
-from app.services.storage import ALLOWED_TYPES, private_storage
+from app.services.storage import save_receipt_photo
 
 router = APIRouter(prefix="/receipts", tags=["Tickets de caisse"])
 
@@ -143,19 +143,16 @@ async def upload_receipt(
     longitude: float | None = Form(None),
     db: Session = Depends(get_db),
 ):
-    content_type = (file.content_type or "").lower()
-    if content_type not in ALLOWED_TYPES:
-        raise api_error(415, "bad_image", "Format d'image non pris en charge (JPEG, PNG ou WebP).")
-    data = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
-    if len(data) > settings.max_upload_mb * 1024 * 1024:
-        raise api_error(413, "image_too_large", f"Photo trop lourde (max {settings.max_upload_mb} Mo).")
-    if not ratelimit.allow(f"receipt:{user_id}", 20):
+    data = await read_image(file)
+    if not ratelimit.receipts_allowed(db, user_id, settings.max_receipts_per_hour):
         raise api_error(429, "rate_limited", "Beaucoup de tickets en peu de temps. Réessaie plus tard.")
 
     try:
         text = extract_text(data)
     except OcrUnavailable as exc:
         raise api_error(503, "ocr_unavailable", str(exc))
+    except OcrFailed as exc:
+        raise api_error(503, "ocr_failed", str(exc))
     except Exception:
         raise api_error(422, "unreadable_image", "Impossible de lire cette image. Reprends la photo du ticket.")
 
@@ -163,7 +160,7 @@ async def upload_receipt(
     receipt = Receipt(
         user_id=user_id,
         detected_chain=parsed.chain_key,
-        image_path=private_storage.save(data, content_type),
+        image_path=save_receipt_photo(data),
         raw_text=text[:20000],
         purchased_at=parsed.purchased_at,
         total=parsed.total,
@@ -174,10 +171,9 @@ async def upload_receipt(
     db.add(receipt)
     db.flush()
 
-    catalog = db.scalars(select(Product)).all()
     for i, line in enumerate(parsed.lines):
         product, source, score = (None, None, None) if line.is_weighted else \
-            matching.find_match(db, receipt.detected_chain, line.label, catalog)
+            matching.find_match(db, receipt.detected_chain, line.label)
         db.add(ReceiptLine(
             receipt_id=receipt.id, position=i, label=line.label, quantity=line.quantity,
             unit_price=line.unit_price, line_total=line.line_total, discount=line.discount,

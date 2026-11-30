@@ -11,3 +11,7 @@ class PriceProvider(Protocol):
     def sync_product(self, db: Session, product: Product) -> int:
         """Importe les prix connus de ce produit. Retourne le nombre de nouveaux relevés."""
         ...
+
+    def sync_products(self, db: Session, products: list[Product]) -> int:
+        """Même chose pour plusieurs produits d'un coup (liste de courses)."""
+        ...

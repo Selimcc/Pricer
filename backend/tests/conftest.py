@@ -31,7 +31,6 @@ from app.db import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.migrate import upgrade_database  # noqa: E402
 from app.models import PriceObservation, Product, Store  # noqa: E402
-from app.services import ratelimit  # noqa: E402
 
 TABLES = ("receipt_lines, receipts, receipt_label_mappings, observation_votes, price_observations, "
           "shopping_list_items, osm_import_areas, online_offers, online_catalog_urls, online_retailer_state, "
@@ -55,7 +54,6 @@ def database():
 def clean_tables():
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {TABLES} RESTART IDENTITY CASCADE"))
-    ratelimit.reset()
     yield
 
 

@@ -1,0 +1,65 @@
+name: Database
+
+# Base Neon de la version en ligne :
+# - chaque nuit, import des prix Open Prices de la zone et fiches produits complétées ;
+# - à la demande (Actions → Database → Run workflow), migration du schéma ou import.
+# Secret requis : DATABASE_URL (Settings → Secrets and variables → Actions), la connexion
+# directe de Neon (celle sans « -pooler »). Sans ce secret, le workflow ne fait rien.
+
+on:
+  schedule:
+    - cron: "17 2 * * *"   # 3 h 17 à Paris l'hiver, 4 h 17 l'été
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "Que faire ?"
+        type: choice
+        options: [import, migrate]
+        default: import
+
+concurrency:
+  group: database
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Secret DATABASE_URL présent ?
+        id: secret
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::notice::Secret DATABASE_URL absent : rien à faire (voir docs/DEPLOYMENT.md)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.secret.outputs.ok == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Dépendances
+        if: steps.secret.outputs.ok == 'true'
+        run: pip install -r requirements.txt
+
+      - name: Migration du schéma
+        if: steps.secret.outputs.ok == 'true' && github.event.inputs.task == 'migrate'
+        run: python -m app.migrate
+
+      - name: Import Open Prices et fiches produits
+        if: steps.secret.outputs.ok == 'true' && github.event.inputs.task != 'migrate'
+        env:
+          DATA_DIR: ${{ runner.temp }}/pricer-data
+        run: python -m app.jobs.worker --once

@@ -12,3 +12,7 @@ uploads/
 # Données de travail du serveur (exports, diagnostics, sauvegardes)
 /data/
 /backups/
+# Vercel (vercel link / vercel env pull)
+.vercel/
+.env.local
+.venv/

@@ -6,23 +6,51 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db import get_db
 from app.models import ObservationVote, OsmImportArea, PriceObservation, Product, ShoppingListItem, Store
+from app.services.receipts import ocr
 
 router = APIRouter(tags=["Système"])
 
-API_VERSION = "0.7.0"
+API_VERSION = "0.8.0"
 DASHBOARD_FILE = Path(__file__).resolve().parent.parent / "static" / "dashboard.html"
 
 
 @router.get("/health")
 def health(db: Session = Depends(get_db)):
+    """État du serveur : base joignable, schéma à jour, photos et lecture des tickets disponibles."""
+    from app.migrate import head_revision
+
+    info = {
+        "status": "ok",
+        "version": API_VERSION,
+        "hosting": "vercel" if settings.vercel else "server",
+        "photos": settings.resolved_storage,
+        "receipts": ocr.resolved_engine() or "off",
+    }
     try:
         db.execute(text("SELECT 1"))
-        postgis = db.scalar(text("SELECT postgis_lib_version()"))
-        return {"status": "ok", "database": "ok", "postgis": postgis, "version": API_VERSION}
+        info["database"] = "ok"
     except SQLAlchemyError:
-        return {"status": "degraded", "database": "error", "version": API_VERSION}
+        db.rollback()
+        return {**info, "status": "degraded", "database": "error"}
+    try:
+        info["postgis"] = db.scalar(text("SELECT postgis_lib_version()"))
+        current = db.scalar(text("SELECT version_num FROM alembic_version"))
+        info["schema"] = "ok" if current == head_revision() else "migration_needed"
+    except SQLAlchemyError:
+        db.rollback()
+        info["schema"] = "migration_needed"
+    if info["schema"] != "ok":
+        info["status"] = "degraded"
+    return info
+
+
+@router.get("/ping")
+def ping():
+    """Comme /health, mais derrière la clé d'accès : l'app s'en sert pour vérifier la clé saisie."""
+    return {"pong": True, "version": API_VERSION}
 
 
 @router.get("/stats")

@@ -1,23 +1,34 @@
-"""Limite simple en mémoire (suffisant pour un seul processus en local).
+"""Limites de contribution, comptées dans la base.
 
-En production : Redis ou la limite de l'API Gateway.
+Sur Vercel, deux requêtes d'une même personne peuvent tomber sur deux instances
+différentes : une limite gardée en mémoire n'en verrait qu'une partie. On compte
+donc ce qui est déjà enregistré pendant l'heure écoulée, ce qui marche partout.
 """
-import time
-from collections import defaultdict, deque
+from datetime import datetime, timedelta, timezone
 
-_events: dict[str, deque] = defaultdict(deque)
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
+from app.models import PriceObservation, Receipt
 
-def allow(key: str, limit: int, window_s: int = 3600) -> bool:
-    now = time.monotonic()
-    q = _events[key]
-    while q and now - q[0] > window_s:
-        q.popleft()
-    if len(q) >= limit:
-        return False
-    q.append(now)
-    return True
+WINDOW = timedelta(hours=1)
 
 
-def reset() -> None:
-    _events.clear()
+def _since() -> datetime:
+    return datetime.now(timezone.utc) - WINDOW
+
+
+def observations_allowed(db: Session, user_id: str, limit: int) -> bool:
+    count = db.scalar(select(func.count()).select_from(PriceObservation).where(
+        PriceObservation.user_id == user_id,
+        PriceObservation.source == "community",
+        PriceObservation.observed_at >= _since(),
+    )) or 0
+    return count < limit
+
+
+def receipts_allowed(db: Session, user_id: str, limit: int) -> bool:
+    count = db.scalar(select(func.count()).select_from(Receipt).where(
+        Receipt.user_id == user_id, Receipt.created_at >= _since(),
+    )) or 0
+    return count < limit

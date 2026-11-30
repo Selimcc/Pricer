@@ -9,3 +9,4 @@ alembic==1.14.0
 python-multipart==0.0.20
 pytesseract==0.3.13
 Pillow==11.0.0
+vercel-blob==0.6.2

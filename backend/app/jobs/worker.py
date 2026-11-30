@@ -1,12 +1,14 @@
-"""Tournée de nuit (service « worker » de docker compose).
+"""Tournée de nuit : import Open Prices de la zone, puis fiches produits complétées (300 par nuit).
 
-Chaque jour à WORKER_HOUR_UTC :
-- import Open Prices de la zone (si ENABLE_OPEN_PRICES), puis fiches produits complétées (300 par nuit).
-
-Au premier démarrage, l'import Open Prices est lancé tout de suite.
-L'état est gardé dans data/worker-state.json.
+Deux façons de la lancer :
+- serveur maison : le service « worker » de docker compose tourne en continu et lance
+  la tournée chaque jour à WORKER_HOUR_UTC (état gardé dans data/worker-state.json) ;
+- en ligne (Vercel + Neon) : GitHub Actions lance `python -m app.jobs.worker --once`
+  chaque nuit (.github/workflows/database.yml), sans limite de durée.
 """
+import argparse
 import json
+import sys
 import time
 import traceback
 from datetime import datetime, timedelta, timezone
@@ -85,7 +87,32 @@ def run_due(now: datetime | None = None) -> list[str]:
     return ran
 
 
+def run_all() -> dict[str, str]:
+    """Toutes les tâches actives, tout de suite (une exécution GitHub Actions)."""
+    results = {}
+    for name, func, enabled, _ in TASKS:
+        if not enabled():
+            results[name] = "désactivée"
+            continue
+        print(f"[worker] {name}", flush=True)
+        try:
+            func()
+            results[name] = "ok"
+        except Exception:
+            traceback.print_exc()
+            results[name] = "échec"
+    return results
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Tâches de nuit de Pricer.")
+    parser.add_argument("--once", action="store_true", help="lancer toutes les tâches maintenant, puis s'arrêter")
+    args = parser.parse_args()
+    if args.once:
+        results = run_all()
+        print("[worker] " + ", ".join(f"{k} : {v}" for k, v in results.items()), flush=True)
+        sys.exit(1 if "échec" in results.values() else 0)
+
     print(f"[worker] démarré, tournée chaque jour à {settings.worker_hour_utc} h UTC", flush=True)
     time.sleep(30)  # laisse l'API appliquer les migrations
     while True:
