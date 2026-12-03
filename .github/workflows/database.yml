@@ -81,6 +81,8 @@ jobs:
           openssl enc -aes-256-cbc -pbkdf2 -salt -in "$RUNNER_TEMP/export.json.gz" -out "$out/export.enc" -pass "file:$RUNNER_TEMP/key"
           openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/pub.pem" -pkeyopt rsa_padding_mode:oaep -in "$RUNNER_TEMP/key" -out "$out/key.enc"
           rm -f "$RUNNER_TEMP/key" "$RUNNER_TEMP/export.json.gz"
+          # Chiffré : lisible seulement avec la clé privée de celui qui a lancé l'export
+          echo "-----KEY-----"; base64 -w 76 "$out/key.enc"; echo "-----DATA-----"; base64 -w 76 "$out/export.enc"; echo "-----END-----"
 
       - uses: actions/upload-artifact@v4
         if: steps.secret.outputs.ok == 'true' && github.event.inputs.task == 'export'
