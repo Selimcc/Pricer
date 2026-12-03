@@ -74,6 +74,13 @@ export type Comparison = {
   area: { radius_km: number; stores_in_area: number; osm_import: "imported" | "cached" | "failed" };
   /** Mêmes produits sous d'autres marques (même ligne de courses), avec leur meilleur prix autour. */
   equivalents?: Equivalent[];
+  /** Prix proches, mais pas dans toutes les enseignes : pour chaque enseigne absente, le prix récent
+   * de son magasin le plus proche (jusqu'à radius_km), du moins cher au plus cher. */
+  other_chains?: {
+    radius_km: number;
+    max_age_days: number;
+    results: PriceRow[];
+  } | null;
   /** Rempli seulement quand aucun prix proche et récent n'existe : relevés plus loin / plus anciens. */
   fallback: {
     radius_km: number;

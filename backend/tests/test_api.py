@@ -109,6 +109,50 @@ def test_fallback_when_nothing_near_and_recent(client, factory):
     assert client.get(f"/products/{p.ean}/comparison", params=q()).json()["fallback"] is None
 
 
+def test_other_chains_show_the_nearest_store_of_each_missing_chain(client, factory):
+    p = factory.product()
+    inter = factory.store("Intermarché", *NEAR)
+    factory.price(p, inter, 2.00, days_ago=2)
+    carrefour = factory.store("Carrefour Market", *FAR, city="Paris")           # ~18 km
+    factory.price(p, carrefour, 1.80, days_ago=10)
+    cheaper_but_further = factory.store("Carrefour Market", 48.8300, 2.3700, city="Paris")  # ~21 km
+    factory.price(p, cheaper_but_further, 1.70, days_ago=3)
+    auchan = factory.store("Auchan", 48.8000, 2.2000, city="Rueil")               # ~17 km
+    factory.price(p, auchan, 2.10, days_ago=40)
+    factory.price(p, factory.store("Monoprix", 48.8700, 2.3000), 2.50, days_ago=200)   # trop ancien
+    factory.price(p, factory.store("Lidl", 48.7000, 2.8000), 1.50, days_ago=1)         # ~55 km : trop loin
+    factory.price(p, factory.store("INTERMARCHE", 48.8500, 2.3000), 1.60, days_ago=1)  # déjà là, près
+    factory.price(p, factory.store("Leclerc", 48.9000, 2.2000), 2.20, days_ago=1, source="online")  # jamais montré
+
+    data = client.get(f"/products/{p.ean}/comparison", params=q()).json()
+    assert [r["chain"] for r in data["results"]] == ["Intermarché"]
+    other = data["other_chains"]
+    assert other["radius_km"] == 50
+    # Le magasin le plus proche de chaque enseigne absente, du moins cher au plus cher
+    assert [(r["chain"], r["price"], r["store_id"]) for r in other["results"]] == [
+        ("Carrefour Market", 1.8, carrefour.id), ("Auchan", 2.1, auchan.id)]
+    assert [r["savings_vs_best"] for r in other["results"]] == [-0.2, 0.1]
+    assert other["results"][0]["store_city"] == "Paris" and 17 < other["results"][0]["distance_km"] < 20
+
+
+def test_no_other_chains_when_every_chain_is_already_near(client, factory):
+    p = factory.product()
+    factory.price(p, factory.store("Intermarché", *NEAR), 2.00, days_ago=2)
+    factory.price(p, factory.store("Intermarché", *FAR), 1.90, days_ago=2)
+    data = client.get(f"/products/{p.ean}/comparison", params=q()).json()
+    assert data["other_chains"] is None
+    assert client.get(f"/products/{p.ean}/comparison", params=q(latitude=0, longitude=0)).json()["other_chains"] is None
+
+
+def test_fallback_keeps_one_store_per_chain(client, factory):
+    p = factory.product()
+    factory.price(p, factory.store("Lidl", *FAR), 4.19, days_ago=30)
+    factory.price(p, factory.store("Lidl", 48.8300, 2.3700), 3.99, days_ago=30)    # plus loin, même enseigne
+    factory.price(p, factory.store("Franprix", 48.8300, 2.3700), 4.59, days_ago=30)
+    fb = client.get(f"/products/{p.ean}/comparison", params=q()).json()["fallback"]
+    assert [(r["chain"], r["price"]) for r in fb["results"]] == [("Lidl", 4.19), ("Franprix", 4.59)]
+
+
 def test_disputed_price_falls_back_to_previous(client, factory, db):
     p = factory.product()
     a = factory.store("Carrefour", *NEAR)

@@ -395,6 +395,48 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
             </>
           )}
 
+          {/* Autres enseignes, plus loin : le magasin le plus proche de chaque enseigne absente autour */}
+          {comparison?.other_chains && comparison.other_chains.results.length > 0 && (
+            <>
+              <SectionTitle right={<Text style={type.tiny}>{t("jusqu'à {km} km", { km: comparison.other_chains.radius_km })}</Text>}>
+                {t("Les autres enseignes")}
+              </SectionTitle>
+              <Text style={[type.small, { marginBottom: space.sm }]}>
+                {t("Pas encore de prix près de toi dans ces enseignes : voici leur magasin le plus proche. Le prix peut varier d'un magasin à l'autre.")}
+              </Text>
+              <View style={styles.list}>
+                {comparison.other_chains.results.map((row) => (
+                  <Pressable
+                    key={row.observation_id}
+                    style={styles.fallbackRow}
+                    onPress={() => push({ name: "store", id: row.store_id })}
+                    accessibilityRole="button"
+                    accessibilityLabel={t("{price} chez {store}, à {distance}", {
+                      price: money(row.price, currency),
+                      store: row.chain,
+                      distance: distance(row.distance_km),
+                    })}
+                  >
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <Text style={type.bodyStrong} numberOfLines={1}>{row.chain}</Text>
+                      <Text style={type.tiny} numberOfLines={1}>
+                        {[row.store_city, distance(row.distance_km), freshnessLabel(row.observed_at).toLowerCase()].filter(Boolean).join(" · ")}
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: "flex-end", gap: 2 }}>
+                      <PriceTag value={row.price} currency={currency} size="md" />
+                      {Math.abs(row.savings_vs_best) >= 0.01 && (
+                        <Text style={[type.tiny, { color: row.savings_vs_best < 0 ? colors.good : colors.muted }]}>
+                          {signedMoney(row.savings_vs_best, currency)}
+                        </Text>
+                      )}
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            </>
+          )}
+
           {/* Équivalents : mêmes produits sous d'autres marques (marques distributeur) */}
           {comparison?.equivalents && comparison.equivalents.length > 0 && (
             <>

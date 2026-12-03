@@ -69,6 +69,10 @@ ROW = {"observation_id": 9, "store_id": 3, "store_name": "Carrefour City", "chai
        "community": 50, "confirmations": 1, "rejections": 0, "confirmation_score": 1, "gps_verified": True,
        "has_proof": False, "proof_image_url": None, "source": "community", "source_label": "Communauté",
        "is_mine": False, "my_vote": None, "rank": 1, "savings_vs_best": 0}
+# Autre enseigne, plus loin (pas de prix d'Auchan autour) : magasin le plus proche, 6 km
+OTHER_ROW = {**ROW, "observation_id": 12, "store_id": 7, "store_name": "Auchan Rueil", "chain": "Auchan",
+             "store_city": "Rueil-Malmaison", "distance_km": 6.1, "price": 3.29, "rank": None, "savings_vs_best": -0.2,
+             "source": "open_prices", "source_label": "Open Prices"}
 STORES = [
     {"id": 3, "chain": "Carrefour City", "name": "Carrefour City", "city": "Maisons-Laffitte",
      "latitude": 48.947, "longitude": 2.146, "distance_km": 0.08, "country": "FR", "currency": "EUR"},
@@ -209,7 +213,9 @@ class Api:
                          "store_count": 1, "potential_savings": 0, "nearest_store_id": row["store_id"], "price_stats": None,
                          "deal": None, "sources": {"community": 1},
                          "area": {"radius_km": 10, "stores_in_area": 12, "osm_import": "cached"},
-                         "equivalents": [], "fallback": None}
+                         "equivalents": [], "fallback": None,
+                         "other_chains": None if currency == "CHF" else {
+                             "radius_km": 50, "max_age_days": 120, "results": [OTHER_ROW]}}
         if path.startswith(f"/products/{EAN}/history"):
             return 200, {"product": self.product, "currency": "CHF" if "currency=CHF" in path else "EUR", "stats": None,
                          "points": []}
@@ -453,6 +459,10 @@ async def journey(browser, photo: Path):
     scanned = await until(lambda: any(c.startswith(f"GET /products/{EAN}") for c in api.calls), 25)
     check("scanner : code-barres lu", scanned)
     check("scanner : fiche produit ouverte", await visible(page, "Relever un prix", 15000))
+    check("fiche : autres enseignes plus loin", await visible(page, "Les autres enseignes")
+          and await visible(page, "Rueil-Malmaison · 6,1 km", 3000))
+    check("fiche : écart avec le moins cher autour", await labelled(page, "3,29 € chez Auchan, à 6,1 km")
+          and await visible(page, "−0,20 €", 3000))
     await page.wait_for_timeout(800)
     await shot(page, "05-fiche")
 
@@ -713,6 +723,7 @@ async def english(browser):
     check("anglais : fiche produit", await visible(page, "Report a price", 15000))
     check("anglais : meilleur prix", await visible(page, "Only known price near you"))
     check("anglais : prix au kilo", await visible(page, "€8.73/kg"))
+    check("anglais : autres enseignes", await visible(page, "Other chains") and await labelled(page, "€3.29 at Auchan, 6.1 km away"))
     check("anglais : rayon traduit", await page.get_by_text("Food", exact=True).count() > 0)
     await page.wait_for_timeout(500)
     await shot(page, "61-anglais-fiche")
