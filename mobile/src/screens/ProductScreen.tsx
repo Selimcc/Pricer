@@ -292,6 +292,7 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
               <Text style={styles.bestSub} numberOfLines={1}>
                 {best.store_name !== best.chain ? `${best.store_name} · ` : ""}
                 {distance(best.distance_km)} · {t("relevé {when}", { when: freshnessLabel(best.observed_at).toLowerCase() })}
+                {best.source === "online" ? ` · ${sourceName(best.source, best.source_label)}` : ""}
               </Text>
               <View style={styles.bestFacts}>
                 {best.unit_price ? (
@@ -359,7 +360,8 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
                         <View style={{ flex: 1, gap: 3 }}>
                           <Text style={type.bodyStrong} numberOfLines={1}>{row.chain}</Text>
                           <Text style={type.tiny} numberOfLines={1}>
-                            {[row.store_city, distance(row.distance_km), freshnessLabel(row.observed_at).toLowerCase()].filter(Boolean).join(" · ")}
+                            {[row.store_city, distance(row.distance_km), freshnessLabel(row.observed_at).toLowerCase(),
+                          row.source === "online" ? sourceName(row.source, row.source_label) : null].filter(Boolean).join(" · ")}
                           </Text>
                         </View>
                         <PriceTag value={row.price} currency={row.currency} size="md" tone="muted" />
@@ -420,7 +422,8 @@ export function ProductScreen({ ean, intent }: { ean: string; intent?: "deal" })
                     <View style={{ flex: 1, gap: 3 }}>
                       <Text style={type.bodyStrong} numberOfLines={1}>{row.chain}</Text>
                       <Text style={type.tiny} numberOfLines={1}>
-                        {[row.store_city, distance(row.distance_km), freshnessLabel(row.observed_at).toLowerCase()].filter(Boolean).join(" · ")}
+                        {[row.store_city, distance(row.distance_km), freshnessLabel(row.observed_at).toLowerCase(),
+                          row.source === "online" ? sourceName(row.source, row.source_label) : null].filter(Boolean).join(" · ")}
                       </Text>
                     </View>
                     <View style={{ alignItems: "flex-end", gap: 2 }}>
@@ -564,7 +567,11 @@ function PriceLine({
           <Row style={{ gap: space.md, flexWrap: "wrap" }}>
             <Meta icon="navigate-outline" text={distance(row.distance_km)} />
             <Meta icon="time-outline" text={freshnessLabel(row.observed_at)} />
-            <Confidence level={row.confidence_level} />
+            {row.source === "online" ? (
+              <Meta icon="globe-outline" text={sourceName(row.source, row.source_label)} />
+            ) : (
+              <Confidence level={row.confidence_level} />
+            )}
           </Row>
         </View>
         <View style={{ alignItems: "flex-end" }}>
