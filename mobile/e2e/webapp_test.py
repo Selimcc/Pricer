@@ -73,7 +73,7 @@ ROW = {"observation_id": 9, "store_id": 3, "store_name": "Carrefour City", "chai
 # Autre enseigne, plus loin (pas de prix d'Auchan autour) : magasin le plus proche, 6 km
 OTHER_ROW = {**ROW, "observation_id": 12, "store_id": 7, "store_name": "Auchan Rueil", "chain": "Auchan",
              "store_city": "Rueil-Malmaison", "distance_km": 6.1, "price": 3.29, "rank": None, "savings_vs_best": -0.2,
-             "source": "open_prices", "source_label": "Open Prices"}
+             "source": "online", "source_label": "Prix auchan.fr"}
 STORES = [
     {"id": 3, "chain": "Carrefour City", "name": "Carrefour City", "city": "Maisons-Laffitte",
      "latitude": 48.947, "longitude": 2.146, "distance_km": 0.08, "country": "FR", "currency": "EUR"},
@@ -474,6 +474,7 @@ async def journey(browser, photo: Path):
     check("scanner : fiche produit ouverte", await visible(page, "Relever un prix", 15000))
     check("fiche : autres enseignes plus loin", await visible(page, "Les autres enseignes")
           and await visible(page, "Rueil-Malmaison · 6,1 km", 3000))
+    check("fiche : prix d'un site avec le nom du site", await visible(page, "Prix auchan.fr", 3000))
     check("fiche : écart avec le moins cher autour", await labelled(page, "3,29 € chez Auchan, à 6,1 km")
           and await visible(page, "−0,20 €", 3000))
     await page.wait_for_timeout(800)

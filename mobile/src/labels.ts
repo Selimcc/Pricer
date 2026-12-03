@@ -13,8 +13,10 @@ const SOURCES: Record<string, string> = {
   demo: msg("Démo"),
 };
 
-/** « Communauté », « Ticket de caisse », « Open Prices »… */
+/** « Communauté », « Ticket de caisse », « Open Prices », « Prix carrefour.fr »… */
 export function sourceName(source?: string | null, serverLabel?: string | null): string {
+  // Prix lu sur le site d'une enseigne : le serveur dit lequel, dans la langue de l'app
+  if (source === "online" && serverLabel) return serverLabel;
   if (source && SOURCES[source]) return t(SOURCES[source]);
   if (source === "open_prices") return "Open Prices"; // i18n-ignore
   return serverLabel || source || "";
