@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db import get_db
 from app.models import PriceObservation, Product, Store
 from app.routers.deps import api_error, clean_ean, read_image, require_product, resolve_product, store_public_photo
@@ -18,6 +19,8 @@ router = APIRouter(prefix="/products", tags=["Produits"])
 
 FALLBACK_RADIUS_KM = 50
 FALLBACK_MAX_AGE_DAYS = 365
+# Autres enseignes : jusqu'où on va chercher le prix d'une enseigne absente autour de l'utilisateur
+OTHER_CHAINS_RADIUS_KM = 50
 
 
 @router.get("/search", response_model=list[ProductOut])
@@ -105,13 +108,15 @@ def comparison(
 
     # Rien de proche et récent : on montre quand même ce qu'on sait, à titre indicatif,
     # plutôt que de répondre « aucun prix » alors que des relevés existent.
+    # Un magasin par enseigne (le plus proche) : c'est une comparaison entre enseignes.
     fallback = None
     if not rows:
-        far_stores = geo.stores_within(db, latitude, longitude, FALLBACK_RADIUS_KM, limit=1000)
-        far_currency = currencies.of_area(far_stores)
+        far_stores = pricing.stores_with_prices(db, product, latitude, longitude, FALLBACK_RADIUS_KM,
+                                                max_age_days=FALLBACK_MAX_AGE_DAYS)
+        far_currency = currencies.of_area(far_stores) if far_stores else currency
         far_rows = pricing.current_prices(db, [product], far_stores, user_id, max_age_days=FALLBACK_MAX_AGE_DAYS,
                                           currency=far_currency)
-        nearest_rows = sorted(far_rows.values(), key=lambda r: r["distance_km"])[:5]
+        nearest_rows = pricing.nearest_per_chain(far_rows.values(), limit=5)
         fallback = {
             "radius_km": FALLBACK_RADIUS_KM,
             "max_age_days": FALLBACK_MAX_AGE_DAYS,
@@ -119,6 +124,26 @@ def comparison(
             "results": nearest_rows,
             "price_stats": pricing.price_stats(db, product, days=FALLBACK_MAX_AGE_DAYS, currency=far_currency),
         }
+
+    # Des prix autour, mais pas dans toutes les enseignes : pour chaque enseigne absente,
+    # le prix récent de son magasin le plus proche, un peu plus loin. Sans ça, quelqu'un qui scanne
+    # chez Intermarché ne voit jamais Carrefour tant que personne n'a relevé le prix tout près.
+    other_chains = None
+    if rows:
+        here_ids = {r["store_id"] for r in rows}
+        wide_stores = [(s, d) for s, d in pricing.stores_with_prices(
+            db, product, latitude, longitude, OTHER_CHAINS_RADIUS_KM) if s.id not in here_ids]
+        wide_rows = pricing.current_prices(db, [product], wide_stores, user_id, currency=currency)
+        others = pricing.nearest_per_chain(wide_rows.values(), exclude={pricing.chain_key(r["chain"]) for r in rows})
+        if others:
+            others.sort(key=lambda r: (r["price"], r["distance_km"] or 0))
+            for row in others:
+                row["savings_vs_best"] = round(row["price"] - best_price, 2)
+            other_chains = {
+                "radius_km": OTHER_CHAINS_RADIUS_KM,
+                "max_age_days": settings.price_max_age_days,
+                "results": others,
+            }
 
     nearest = min(rows, key=lambda r: r["distance_km"]) if rows else None
     sources: dict[str, int] = {}
@@ -137,6 +162,7 @@ def comparison(
         "deal": pricing.deal_for(best_price, stats),
         "sources": sources,
         "fallback": fallback,
+        "other_chains": other_chains,
         # Mêmes produits sous d'autres marques (ligne de courses commune), avec leur meilleur prix autour
         "equivalents": equivalents.best_equivalent_prices(db, product, stores, currency),
         "area": {

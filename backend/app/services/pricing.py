@@ -5,7 +5,9 @@ Règles :
   encore vivant (pas massivement contesté) de moins de N jours ;
 - chaque prix est accompagné de son score de confiance et de son prix au kilo/litre.
 """
+import unicodedata
 from collections import defaultdict
+from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from statistics import median
 
@@ -15,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.i18n import tr
 from app.models import ObservationVote, PriceObservation, Product, Store
+from app.services import geo
 from app.services.quantity import unit_price, unit_price_label
 from app.services.scoring import confidence_for
 
@@ -158,6 +161,55 @@ def current_prices(
         store, distance = store_by_id[obs.store_id]
         result[key] = observation_row(obs, store, product_by_id[obs.product_id], distance, v, user_id, my_votes.get(obs.id))
     return result
+
+
+def stores_with_prices(
+    db: Session,
+    product: Product,
+    latitude: float,
+    longitude: float,
+    radius_km: float,
+    max_age_days: int | None = None,
+    limit: int = 300,
+) -> list[tuple[Store, float]]:
+    """Magasins à moins de `radius_km` qui ont un relevé récent et montrable du produit,
+    du plus proche au plus loin -> [(Store, distance_km)]."""
+    since = datetime.now(timezone.utc) - timedelta(days=max_age_days or settings.price_max_age_days)
+    here = geo.point(latitude, longitude)
+    distance_m = func.ST_Distance(geo.store_geography(), here)
+    with_price = select(PriceObservation.store_id).where(
+        PriceObservation.product_id == product.id,
+        PriceObservation.observed_at >= since,
+        visible(),
+        shelf_price(),
+    )
+    rows = db.execute(
+        select(Store, distance_m.label("distance_m"))
+        .where(Store.id.in_(with_price), func.ST_DWithin(geo.store_geography(), here, radius_km * 1000))
+        .order_by(distance_m)
+        .limit(limit)
+    ).all()
+    return [(store, round(d / 1000, 2)) for store, d in rows]
+
+
+def chain_key(chain: str | None) -> str:
+    """Enseigne comparable : « Intermarché » et « INTERMARCHE » sont la même."""
+    text = unicodedata.normalize("NFKD", chain or "")
+    return "".join(c for c in text if not unicodedata.combining(c)).casefold().strip()
+
+
+def nearest_per_chain(rows: Iterable[dict], exclude: set[str] | frozenset[str] = frozenset(),
+                      limit: int = 6) -> list[dict]:
+    """Le prix du magasin le plus proche de chaque enseigne (hors enseignes exclues), pour les
+    `limit` enseignes les plus proches, du plus proche au plus loin."""
+    kept: dict[str, dict] = {}
+    for row in sorted(rows, key=lambda r: (r["distance_km"] is None, r["distance_km"] or 0)):
+        key = chain_key(row["chain"])
+        if key and key not in exclude and key not in kept:
+            kept[key] = row
+            if len(kept) >= limit:
+                break
+    return list(kept.values())
 
 
 def price_stats(db: Session, product: Product, days: int = 90, currency: str | None = None) -> dict | None:

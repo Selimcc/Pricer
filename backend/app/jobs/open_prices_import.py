@@ -24,9 +24,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db import SessionLocal
-from app.models import PriceObservation, Product
+from app.models import PriceObservation, Product, Store
 from app.services.ean import normalize_ean
-from app.services.osm import get_or_create_osm_store
+from app.services.osm import upsert_osm_stores
 from app.services.providers.open_prices import parse_price_item
 
 # Fiche minimale créée à l'import ; complétée (photo, marque, contenance) au premier scan
@@ -148,35 +148,63 @@ def in_bbox(item: dict, bbox: tuple[float, float, float, float]) -> bool:
     return bbox[0] <= float(lat) <= bbox[2] and bbox[1] <= float(lon) <= bbox[3]
 
 
+def _chunks(values: list, size: int) -> Iterator[list]:
+    for i in range(0, len(values), size):
+        yield values[i:i + size]
+
+
+def resolve_products(db: Session, names: dict[str, str | None]) -> tuple[dict[str, int], int]:
+    """Identifiant de chaque code-barres -> (ean -> id, fiches créées).
+
+    Par lots : une requête par code-barres coûtait un aller-retour réseau chacune (plus d'une heure
+    pour quelques dizaines de milliers de produits entre GitHub Actions et Neon)."""
+    ids: dict[str, int] = {}
+    eans = list(names)
+    for chunk in _chunks(eans, 5000):
+        ids.update(db.execute(select(Product.ean, Product.id).where(Product.ean.in_(chunk))).tuples().all())
+    created = 0
+    for chunk in _chunks([ean for ean in eans if ean not in ids], BATCH):
+        rows = [{"ean": ean, "name": (names[ean] or f"Produit {ean}")[:255], "source": STUB_SOURCE} for ean in chunk]
+        added = db.execute(insert(Product).values(rows).on_conflict_do_nothing(index_elements=[Product.ean])
+                           .returning(Product.ean, Product.id)).tuples().all()
+        created += len(added)
+        ids.update(added)
+        late = [ean for ean in chunk if ean not in ids]  # créés entre-temps (un scan pendant l'import)
+        if late:
+            ids.update(db.execute(select(Product.ean, Product.id).where(Product.ean.in_(late))).tuples().all())
+    db.commit()
+    return ids, created
+
+
+def resolve_stores(db: Session, stores: dict[tuple[str, int], dict]) -> dict[tuple[str, int], int]:
+    """Identifiant de chaque magasin (osm_type, osm_id), en créant d'un coup ceux qui manquent."""
+    ids: dict[tuple[str, int], int] = {}
+
+    def lookup(keys: list[tuple[str, int]]) -> None:
+        for chunk in _chunks(keys, 2000):
+            for store in db.scalars(select(Store).where(Store.osm_id.in_([k[1] for k in chunk]))):
+                key = (store.osm_type, store.osm_id)
+                if key in stores:
+                    ids[key] = store.id
+                    if store.country is None and stores[key].get("country"):
+                        store.country = stores[key]["country"]  # magasin importé avant la 0.11
+
+    lookup(list(stores))
+    missing = [key for key in stores if key not in ids]
+    for chunk in _chunks(missing, 500):
+        upsert_osm_stores(db, [stores[key] for key in chunk])
+    if missing:
+        lookup(missing)
+    db.commit()
+    return ids
+
+
 def import_items(db: Session, items: Iterable[dict], bbox: tuple[float, float, float, float],
                  since: date) -> dict:
     stats = {"read": 0, "in_area": 0, "imported": 0, "stores": 0, "new_products": 0}
-    stores: dict[tuple[str, int], int] = {}
-    products: dict[str, int] = {}
-    batch: list[dict] = []
-
-    def product_id(ean: str, name: str | None) -> int:
-        if ean not in products:
-            pid = db.scalar(select(Product.id).where(Product.ean == ean))
-            if pid is None:
-                stub = Product(ean=ean, name=(name or f"Produit {ean}")[:255], source=STUB_SOURCE)
-                db.add(stub)
-                db.flush()
-                pid = stub.id
-                stats["new_products"] += 1
-            products[ean] = pid
-        return products[ean]
-
-    def flush():
-        nonlocal batch
-        if batch:
-            result = db.execute(insert(PriceObservation).values(batch)
-                                .on_conflict_do_nothing(constraint="uq_observations_source_external")
-                                .returning(PriceObservation.id))
-            stats["imported"] += len(result.all())
-            db.commit()
-            batch = []
-
+    kept: list[tuple[str, tuple[str, int], dict]] = []
+    names: dict[str, str | None] = {}
+    stores: dict[tuple[str, int], dict] = {}
     for raw in items:
         stats["read"] += 1
         item = normalize_item(raw)
@@ -189,13 +217,24 @@ def import_items(db: Session, items: Iterable[dict], bbox: tuple[float, float, f
         stats["in_area"] += 1
         store_data, obs = parsed
         key = (store_data["osm_type"], store_data["osm_id"])
-        if key not in stores:
-            stores[key] = get_or_create_osm_store(db, store_data).id
-        batch.append({**obs, "product_id": product_id(ean, item.get("product_name")), "store_id": stores[key]})
-        if len(batch) >= BATCH:
-            flush()
-    flush()
-    stats["stores"] = len(stores)
+        stores.setdefault(key, store_data)
+        if not names.get(ean):
+            names[ean] = item.get("product_name")
+        kept.append((ean, key, obs))
+
+    product_ids, stats["new_products"] = resolve_products(db, names)
+    store_ids = resolve_stores(db, stores)
+    stats["stores"] = len(store_ids)
+
+    for chunk in _chunks(kept, BATCH):
+        rows = [{**obs, "product_id": product_ids[ean], "store_id": store_ids[key]}
+                for ean, key, obs in chunk if ean in product_ids and key in store_ids]
+        if rows:
+            result = db.execute(insert(PriceObservation).values(rows)
+                                .on_conflict_do_nothing(constraint="uq_observations_source_external")
+                                .returning(PriceObservation.id))
+            stats["imported"] += len(result.all())
+            db.commit()
     return stats
 
 

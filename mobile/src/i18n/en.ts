@@ -238,6 +238,11 @@ export const EN: Record<string, string> = {
   "{n} magasin": "{n} store",
   "{n} magasins": "{n} stores",
   "Tous les prix": "All prices",
+  "Les autres enseignes": "Other chains",
+  "jusqu'à {km} km": "up to {km} km",
+  "Pas encore de prix près de toi dans ces enseignes : voici leur magasin le plus proche. Le prix peut varier d'un magasin à l'autre.":
+    "No price near you yet at these chains, so here is their nearest store. Prices can vary from one store to another.",
+  "{price} chez {store}, à {distance}": "{price} at {store}, {distance} away",
   "Équivalents": "Equivalents",
   "{product}, {price} chez {store}": "{product}, {price} at {store}",
   "90 derniers jours": "Last 90 days",
