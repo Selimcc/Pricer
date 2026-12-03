@@ -4,6 +4,7 @@ import { API_KEY, API_URL, CONTRIBUTE_RADIUS_KM, SEARCH_RADIUS_KM } from "./conf
 import { language, t } from "./i18n";
 import type {
   BasketComparison,
+  BasketImportResult,
   Comparison,
   Contributions,
   Coords,
@@ -19,6 +20,7 @@ import type {
   Store,
   StoreDetail,
   VoteResult,
+  WatchlistItem,
 } from "./types";
 
 /** Erreur lisible par l'utilisateur, avec un code stable pour l'app. */
@@ -302,6 +304,14 @@ export const api = {
         limit: opts.limit,
       })}`,
     ),
+
+  /** Prix relevés sur les sites des enseignes pendant les courses (page /import de l'app web). */
+  importBasket: (payload: unknown) =>
+    request<BasketImportResult>("/imports/basket", { method: "POST", body: JSON.stringify(payload) }),
+
+  /** Produits de la liste de courses de cet appareil à relever aussi sur les sites, par rotation. */
+  watchlist: (userId: string, limit?: number) =>
+    request<WatchlistItem[]>(`/imports/watchlist${qs({ user_id: userId, ...(limit ? { limit } : {}) })}`),
 
   reportError: (report: ClientErrorReport) =>
     request<{ stored: boolean }>("/client-errors", { method: "POST", body: JSON.stringify(report) }),

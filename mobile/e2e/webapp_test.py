@@ -6,7 +6,8 @@ photo du téléphone (réduite, redressée, sans métadonnées), bouton retour, 
 envoyé au retour du réseau, démarrage sans réseau, rapport d'erreur, onglets, mise à jour,
 anti-gaspi (liste, photo de l'étiquette, votes, signalement, fiche magasin, fiabilité),
 localisation refusée et choix de la ville, téléphone en anglais (et changement de langue),
-Genève (ville hors de France, prix en francs suisses), grand écran, iPhone (Safari 26).
+Genève (ville hors de France, prix en francs suisses), grand écran, iPhone (Safari 26), page /import
+de la tâche des courses (JSON posé par script, import).
 
     cd mobile && npm run build:web
     pip install -r e2e/requirements.txt && python -m playwright install chromium
@@ -174,6 +175,8 @@ class Api:
         self.errors: list[dict] = []
         self.uploads: list[dict] = []
         self.votes: list[tuple[int, int]] = []
+        self.baskets: list[dict] = []
+        self.watchlist_queries: list[str] = []
         self.deals = sample_deals() if deals else []
         self.product = dict(PRODUCT)
 
@@ -265,6 +268,16 @@ class Api:
                          "gps_distance_m": 12, "flagged": False,
                          "message": ("Merci ! Ton bon plan anti-gaspi est visible autour de toi pendant 48 h." if clearance
                                      else "Merci ! Ton prix est en ligne.")}
+        if path.startswith("/imports/watchlist"):
+            self.watchlist_queries.append(path)
+            return 200, [{"ean": EAN, "name": "Nutella", "brand": "Ferrero", "quantity": "400 g", "line": None,
+                          "last_checked_at": None}]
+        if path == "/imports/basket" and method == "POST":
+            body = json.loads(request.post_data or "{}")
+            self.baskets.append(body)
+            offers = sum(len(line.get("offers", [])) for line in body.get("lines", []))
+            return 200, {"lines": len(body.get("lines", [])), "offers": offers, "new_products": 0,
+                         "prices_in_stores": offers, "skipped": [], "visible_in_app": True}
         if path == "/client-errors" and method == "POST":
             self.errors.append(json.loads(request.post_data or "{}"))
             return 202, {"stored": True}
@@ -851,6 +864,48 @@ async def iphone(browser):
     await context.close()
 
 
+async def import_page(browser):
+    """Page /import utilisée par la tâche des courses : produits à suivre, JSON posé par script, import."""
+    print("\nImport des prix des courses (/import)")
+    api, errors = Api(), []
+    context = await new_context(browser, api)
+    page = await context.new_page()
+    watch(page, errors)
+    await page.goto(SITE + "/import")
+    check("import : clé demandée d'abord", await visible(page, "Ta clé d'accès", 30000))
+    await page.get_by_label("Clé d'accès").fill(KEY)
+    await page.get_by_text("Continuer").click()
+    check("import : page d'import après la clé", await visible(page, "Prix à importer", 15000))
+    await page.wait_for_function("(() => { const n = document.getElementById('watchlist');"
+                                 " return n && n.textContent.trim().startsWith('['); })()", timeout=10000)
+    watchlist = await page.evaluate("document.getElementById('watchlist').textContent")
+    check("import : produits à suivre lisibles", EAN in watchlist and json.loads(watchlist)[0]["name"] == "Nutella", watchlist[:80])
+    check("import : seulement la liste de cet appareil", api.watchlist_queries and "user_id=" in api.watchlist_queries[0],
+          str(api.watchlist_queries[:1]))
+
+    # Comme la tâche : JSON posé par script dans le champ, puis clic sur le bouton
+    basket = {"date": "2026-12-03", "zone": {"latitude": 48.947, "longitude": 2.145, "radius_km": 10},
+              "lines": [{"line": "Nutella 400 g", "offers": [
+                  {"retailer": "carrefour", "ean": EAN, "name": "Nutella", "price": 3.29},
+                  {"retailer": "auchan", "ean": EAN, "name": "Nutella", "price": 3.45}]}]}
+    await page.evaluate("(text) => { document.getElementById('payload').value = text; }", json.dumps(basket))
+    await page.evaluate("document.getElementById('import').click()")
+    check("import : résultat « IMPORT OK »", await until(lambda: len(api.baskets) == 1, 10)
+          and await visible(page, "IMPORT OK", 5000))
+    check("import : JSON reçu tel quel", api.baskets and api.baskets[0] == basket)
+    result = await page.evaluate("document.getElementById('result').textContent")
+    check("import : nombre de prix rendu", '"prices_in_stores": 2' in result, result[:120])
+    await shot(page, "70-import")
+
+    await page.evaluate("document.getElementById('payload').value = '{pas du json'")
+    await page.evaluate("document.getElementById('import').click()")
+    check("import : JSON invalide signalé", await visible(page, "JSON invalide", 5000) and len(api.baskets) == 1)
+    await page.reload()
+    check("import : la page reste après rechargement", await visible(page, "Prix à importer", 15000))
+    check("import : aucune erreur dans la console", not errors, " | ".join(errors[:5]))
+    await context.close()
+
+
 async def main():
     if not (DIST / "index.html").exists() or not (DIST / "sw.js").exists():
         sys.exit(f"Build web introuvable dans {DIST} : lance d'abord npm run build:web")
@@ -868,7 +923,7 @@ async def main():
                 **({"executable_path": chrome} if chrome else {"channel": "chromium"}),
                 args=["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
                       f"--use-file-for-fake-video-capture={video}"])
-            for scenario in (journey, anti_gaspi, location_denied, english, geneva, desktop, iphone):
+            for scenario in (journey, anti_gaspi, location_denied, english, geneva, desktop, iphone, import_page):
                 try:
                     await (scenario(browser, photo) if scenario is journey else scenario(browser))
                 except Exception as e:  # un scénario planté ne doit pas cacher les autres

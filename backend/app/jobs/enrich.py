@@ -15,6 +15,7 @@ from app.db import SessionLocal
 from app.jobs.open_prices_import import STUB_SOURCE
 from app.models import PriceObservation, Product
 from app.routers.deps import complete_imported
+from app.services.basket_import import BASKET_SOURCE
 
 
 def run(limit: int = 300, delay_s: float = 1.0) -> dict:
@@ -27,7 +28,7 @@ def run(limit: int = 300, delay_s: float = 1.0) -> dict:
                   .group_by(PriceObservation.product_id).subquery())
         products = db.scalars(
             select(Product).join(counts, counts.c.product_id == Product.id)
-            .where(Product.source == STUB_SOURCE).order_by(counts.c.n.desc()).limit(limit)
+            .where(Product.source.in_((STUB_SOURCE, BASKET_SOURCE))).order_by(counts.c.n.desc()).limit(limit)
         ).all()
         for product in products:
             complete_imported(db, product)

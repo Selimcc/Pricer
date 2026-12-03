@@ -588,4 +588,20 @@ export const EN: Record<string, string> = {
     "The error report was sent automatically. You can try again, or go back.",
   "Revenir en arrière": "Go back",
   "Recharger l'app": "Reload the app",
+  // Page d'import des prix des courses (/import)
+  "Chargement…": "Loading…",
+  "En attente.": "Waiting.",
+  "JSON invalide : {error}": "Invalid JSON: {error}",
+  "Import en cours…": "Importing…",
+  "Prix des courses": "Shopping prices",
+  "Relevés sur les sites des enseignes": "Read on the retailers' websites",
+  "Les prix relevés pendant les courses de la semaine arrivent ici. Dans l'app, ils apparaissent avec le nom du site (« Prix carrefour.fr »), dans le magasin de l'enseigne le plus proche de la zone indiquée.":
+    "Prices read while doing the weekly shopping arrive here. In the app they show with the website's name (\"carrefour.fr price\"), in the chain's store nearest to the given area.",
+  "Produits à suivre": "Products to track",
+  "Produits de ta liste de courses à relever aussi sur les sites, les moins récemment relevés d'abord.":
+    "Products from your shopping list to also check on the websites, least recently checked first.",
+  "Prix à importer": "Prices to import",
+  "JSON des prix relevés": "JSON of the prices read",
+  "Colle ici le JSON des prix relevés": "Paste the JSON of the prices read here",
+  "Importer": "Import",
 };

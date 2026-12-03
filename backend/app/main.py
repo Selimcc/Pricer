@@ -10,7 +10,7 @@ from sqlalchemy.exc import OperationalError
 
 from app.core.config import settings
 from app.core.i18n import set_language, tr
-from app.routers import client_errors, deals, observations, products, receipts, stores, system, users
+from app.routers import client_errors, deals, imports, observations, products, receipts, stores, system, users
 from app.routers.system import API_VERSION
 from app.services.receipts import ocr
 
@@ -92,7 +92,7 @@ async def unexpected_error(request: Request, exc: Exception):
 
 
 for router in (system.router, products.router, stores.router, observations.router, deals.router, receipts.router,
-               users.router, client_errors.router):
+               users.router, client_errors.router, imports.router):
     app.include_router(router)
 
 # Photos sur le disque (serveur maison) : servies directement. Sur Vercel, elles sont chez Vercel Blob.
