@@ -76,6 +76,8 @@ class Store(Base):
     osm_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     shop_type: Mapped[str | None] = mapped_column(String(40), nullable=True)  # supermarket, convenience…
     source: Mapped[str] = mapped_column(String(20), default="demo", server_default="demo")
+    # Pays (ISO 3166-1 alpha-2), d'OpenStreetMap ; il donne la monnaie des prix relevés ici.
+    country: Mapped[str | None] = mapped_column(String(2), nullable=True)
 
 
 class PriceObservation(Base):
@@ -91,6 +93,8 @@ class PriceObservation(Base):
     store_id: Mapped[int] = mapped_column(ForeignKey("stores.id"), index=True)
     user_id: Mapped[str] = mapped_column(String(100), default="demo-user")
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    # Monnaie du prix (ISO 4217) : on ne compare jamais deux monnaies.
+    currency: Mapped[str] = mapped_column(String(3), default="EUR", server_default="EUR")
     is_promotion: Mapped[bool] = mapped_column(Boolean, default=False)
     promotion_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
     promotion_label: Mapped[str | None] = mapped_column(String(255), nullable=True)

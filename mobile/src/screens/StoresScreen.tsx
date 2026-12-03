@@ -4,6 +4,7 @@ import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "rea
 
 import { api } from "../api";
 import { distance, relativeDate } from "../format";
+import { t, tn } from "../i18n";
 import { useApp } from "../state";
 import { colors, radius, space, type } from "../theme";
 import type { Store } from "../types";
@@ -23,7 +24,7 @@ export function StoresScreen() {
     try {
       setStores(await api.nearbyStores(coords, radiusKm));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Magasins indisponibles.");
+      setError(e instanceof Error ? e.message : t("Magasins indisponibles."));
     }
   }, [coords, radiusKm]);
 
@@ -35,20 +36,20 @@ export function StoresScreen() {
   return (
     <View style={styles.screen}>
       <Header
-        title="Autour de moi"
+        title={t("Autour de moi")}
         subtitle={
           locationMode === "gps"
-            ? "Supermarchés et supérettes proches"
+            ? t("Supermarchés et supérettes proches")
             : locationMode === "manual" && placeLabel
-              ? `Autour de ${placeLabel}`
+              ? t("Autour de {place}", { place: placeLabel })
               : locationMode === "demo"
-                ? "Autour de la position de démo (Paris)"
-                : "Position inconnue : choisis ta ville depuis l'accueil"
+                ? t("Autour de la position de démo (Paris)")
+                : t("Position inconnue : choisis ta ville depuis l'accueil")
         }
       />
       <Row style={styles.radii}>
         {RADII.map((r) => (
-          <Chip key={r} label={`${r} km`} selected={r === radiusKm} onPress={() => setRadiusKm(r)} />
+          <Chip key={r} label={`${r} km`} selected={r === radiusKm} onPress={() => setRadiusKm(r)} /> // i18n-ignore
         ))}
       </Row>
       {error ? (
@@ -56,7 +57,7 @@ export function StoresScreen() {
           <ErrorBox message={error} onRetry={load} />
         </View>
       ) : !stores ? (
-        <Loading text="Chargement des magasins (la première fois peut prendre quelques secondes)…" />
+        <Loading text={t("Chargement des magasins (la première fois peut prendre quelques secondes)…")} />
       ) : (
         <FlatList
           data={stores}
@@ -75,8 +76,8 @@ export function StoresScreen() {
           ListEmptyComponent={
             <EmptyState
               icon="storefront-outline"
-              title="Aucun magasin dans ce rayon"
-              text="Élargis le rayon ou vérifie que la localisation est activée."
+              title={t("Aucun magasin dans ce rayon")}
+              text={t("Élargis le rayon ou vérifie que la localisation est activée.")}
             />
           }
           renderItem={({ item, index }) => (
@@ -93,8 +94,9 @@ export function StoresScreen() {
                 </Text>
                 <Text style={[type.tiny, { color: item.price_count ? colors.good : colors.muted }]}>
                   {item.price_count
-                    ? `${item.price_count} prix connu${item.price_count > 1 ? "s" : ""} · dernier ${relativeDate(item.last_price_at!)}`
-                    : "Aucun prix relevé pour l'instant"}
+                    ? tn(item.price_count, "{n} prix connu", "{n} prix connus") +
+                      " · " + t("dernier {when}", { when: relativeDate(item.last_price_at!) })
+                    : t("Aucun prix relevé pour l'instant")}
                 </Text>
               </View>
               <Text style={styles.distance}>{distance(item.distance_km)}</Text>

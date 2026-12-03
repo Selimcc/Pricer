@@ -4,6 +4,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { api } from "../api";
 import { DealCard, useDealVotes } from "../components/DealCard";
 import { PhotoViewer } from "../components/PhotoViewer";
+import { t } from "../i18n";
 import { useApp } from "../state";
 import { colors, space, type } from "../theme";
 import type { Deal } from "../types";
@@ -25,7 +26,7 @@ export function DealsScreen() {
     try {
       setDeals(await api.deals(coords, { radiusKm, userId, limit: 60 }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Les bons plans n'ont pas pu être chargés.");
+      setError(e instanceof Error ? e.message : t("Les bons plans n'ont pas pu être chargés."));
     }
   }, [coords, radiusKm, userId]);
 
@@ -39,32 +40,31 @@ export function DealsScreen() {
   return (
     <View style={styles.screen}>
       <Header
-        title="Anti-gaspi"
-        subtitle={`Produits à date courte ${around}`}
+        title={t("Anti-gaspi")}
+        subtitle={t("Produits à date courte {around}", { around })}
         onBack={pop}
-        right={<IconButton icon="refresh" label="Actualiser" onPress={load} />}
+        right={<IconButton icon="refresh" label={t("Actualiser")} onPress={load} />}
       />
       <ScrollView contentContainerStyle={styles.body}>
         <Text style={type.small}>
-          Des produits proches de leur date, vendus moins cher. Il y en a peu et ils partent vite : dis aux suivants s'il en
-          reste.
+          {t("Des produits proches de leur date, vendus moins cher. Il y en a peu et ils partent vite : dis aux suivants s'il en reste.")}
         </Text>
         <Row style={styles.radii}>
           {RADII.map((r) => (
-            <Chip key={r} label={`${r} km`} selected={r === radiusKm} onPress={() => setRadiusKm(r)} />
+            <Chip key={r} label={`${r} km`} selected={r === radiusKm} onPress={() => setRadiusKm(r)} /> // i18n-ignore
           ))}
         </Row>
-        <Button label="Signaler une date courte" icon="add" onPress={report} />
+        <Button label={t("Signaler une date courte")} icon="add" onPress={report} />
 
         {error ? (
           <ErrorBox message={error} onRetry={load} />
         ) : !deals ? (
-          <Loading text="Recherche des bons plans…" />
+          <Loading text={t("Recherche des bons plans…")} />
         ) : deals.length === 0 ? (
           <EmptyState
             icon="leaf-outline"
-            title="Rien de signalé pour l'instant"
-            text={`Aucun produit à date courte ${around} ces dernières 48 h, à ${radiusKm} km. Tu en vois un en magasin ? Partage-le.`}
+            title={t("Rien de signalé pour l'instant")}
+            text={t("Aucun produit à date courte {around} ces dernières 48 h, à {km} km. Tu en vois un en magasin ? Partage-le.", { around, km: radiusKm })}
           />
         ) : (
           <View style={{ gap: space.md }}>
@@ -79,12 +79,12 @@ export function DealsScreen() {
               />
             ))}
             <Text style={[type.tiny, { textAlign: "center" }]}>
-              Un bon plan reste affiché 48 h après le dernier « toujours là », et disparaît dès que quelqu'un dit « plus là ».
+              {t("Un bon plan reste affiché 48 h après le dernier « toujours là », et disparaît dès que quelqu'un dit « plus là ».")}
             </Text>
           </View>
         )}
       </ScrollView>
-      <PhotoViewer uri={photo} label="Photo de l'étiquette" onClose={() => setPhoto(null)} />
+      <PhotoViewer uri={photo} label={t("Photo de l'étiquette")} onClose={() => setPhoto(null)} />
     </View>
   );
 }

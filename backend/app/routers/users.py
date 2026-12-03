@@ -12,27 +12,29 @@ from app.db import get_db
 from app.models import ObservationVote, PriceObservation, Product, ShoppingListItem, Store
 from app.routers.deps import api_error, resolve_product, valid_user_id
 from app.schemas import ListItemCreate, ListItemUpdate, ProductOut
-from app.services import equivalents, geo, osm, pricing, reputation
+from app.services import currencies, equivalents, geo, osm, pricing, reputation
 from app.services.providers import sync_products_prices
 
 router = APIRouter(prefix="/users/{user_id}", tags=["Utilisateur"])
 
+# Niveaux : seuil de points, clé (que l'app traduit), nom en français
 LEVELS = [
-    (0, "Nouveau venu"),
-    (3, "Éclaireur"),
-    (15, "Pilier du quartier"),
-    (50, "Légende du rayon"),
+    (0, "newcomer", "Nouveau venu"),
+    (3, "scout", "Éclaireur"),
+    (15, "pillar", "Pilier du quartier"),
+    (50, "legend", "Légende du rayon"),
 ]
 
 
 def level_for(count: int) -> dict:
     current, nxt = LEVELS[0], None
-    for i, (threshold, name) in enumerate(LEVELS):
-        if count >= threshold:
-            current = (threshold, name)
+    for i, level in enumerate(LEVELS):
+        if count >= level[0]:
+            current = level
             nxt = LEVELS[i + 1] if i + 1 < len(LEVELS) else None
-    return {"name": current[1], "next_name": nxt[1] if nxt else None,
-            "next_at": nxt[0] if nxt else None, "progress": (count - current[0]) / (nxt[0] - current[0]) if nxt else 1.0}
+    return {"key": current[1], "name": current[2], "next_key": nxt[1] if nxt else None,
+            "next_name": nxt[2] if nxt else None, "next_at": nxt[0] if nxt else None,
+            "progress": (count - current[0]) / (nxt[0] - current[0]) if nxt else 1.0}
 
 
 # --- Liste de courses ---------------------------------------------------
@@ -122,17 +124,18 @@ def compare_list(
     """
     entries = [(i, p) for i, p in _list_items(db, user_id) if not i.checked]
     if not entries:
-        return {"stores": [], "priced_items": 0, "unpriced": [], "total_items": 0, "split": None}
+        return {"stores": [], "priced_items": 0, "unpriced": [], "total_items": 0, "split": None, "currency": None}
 
     osm.ensure_area_imported(db, latitude, longitude, radius_km)
     products = [p for _, p in entries]
     sync_products_prices(db, products)
     qty = {p.id: i.quantity for i, p in entries}
     stores = geo.stores_within(db, latitude, longitude, radius_km)
-    rows = pricing.current_prices(db, products, stores)
+    currency = currencies.of_area(stores)  # totaux dans une seule monnaie
+    rows = pricing.current_prices(db, products, stores, currency=currency)
     # Un produit sans prix dans un magasin peut y être remplacé par son équivalent
     # (ex. thon marque Carrefour au lieu du thon marque Intermarché)
-    rows = equivalents.with_substitutes(db, products, stores, rows)
+    rows = equivalents.with_substitutes(db, products, stores, rows, currency=currency)
     by_store = pricing.group_by_store(rows)
 
     prices_by_product: dict[int, list[float]] = {}
@@ -191,6 +194,7 @@ def compare_list(
         split_stores.add(sid)
 
     return {
+        "currency": currency,
         "stores": results[:10],
         "total_items": len(products),
         "priced_items": len(priced),
@@ -242,7 +246,7 @@ def contributions(user_id: str = Depends(valid_user_id), limit: int = Query(20, 
         "level": level_for(score),
         "recent": [
             {"id": o.id, "ean": p.ean, "product": p.name, "image_url": p.image_url, "chain": s.chain,
-             "store": s.name, "price": float(o.price), "observed_at": o.observed_at,
+             "store": s.name, "price": float(o.price), "currency": o.currency, "observed_at": o.observed_at,
              "is_promotion": o.is_promotion, "has_proof": bool(o.proof_image_url),
              "confirmations": votes.get(o.id, (0, 0))[0], "rejections": votes.get(o.id, (0, 0))[1]}
             for o, p, s in recent

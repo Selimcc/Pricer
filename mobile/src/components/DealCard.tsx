@@ -5,6 +5,8 @@ import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { api, imageUrl } from "../api";
 import { distance, sinceLabel } from "../format";
+import { t, tn } from "../i18n";
+import { contributorLabel, percentOff, sourceName } from "../labels";
 import { openDirections } from "../maps";
 import { useApp } from "../state";
 import { colors, fonts, radius, space, type } from "../theme";
@@ -31,10 +33,10 @@ const BADGES: Record<ContributorBadge["level"], { icon: IconName; color: string 
 export function ContributorMeta({ badge, fallback }: { badge: ContributorBadge | null; fallback?: string }) {
   if (!badge) return fallback ? <Meta icon="globe-outline" text={fallback} /> : null;
   const b = BADGES[badge.level];
-  return <Meta icon={b.icon} color={b.color} text={badge.label} />;
+  return <Meta icon={b.icon} color={b.color} text={contributorLabel(badge)} />;
 }
 
-export const dealSticker = (deal: Deal) => (deal.discount_percent ? `−${deal.discount_percent} %` : "Date courte");
+export const dealSticker = (deal: Deal) => (deal.discount_percent ? percentOff(deal.discount_percent) : t("Date courte"));
 
 /** Votes « toujours là / plus là » d'une liste de bons plans, avec leurs messages. */
 export function useDealVotes(setDeals: React.Dispatch<React.SetStateAction<Deal[] | null>>) {
@@ -50,7 +52,7 @@ export function useDealVotes(setDeals: React.Dispatch<React.SetStateAction<Deal[
         Haptics.selectionAsync().catch(() => {});
         if (value === -1) {
           setDeals((list) => list?.filter((d) => d.id !== deal.id) ?? list);
-          showToast(deal.is_mine ? "C'est noté, ton bon plan est retiré." : "Merci ! Il est retiré pour tout le monde.", "success");
+          showToast(deal.is_mine ? t("C'est noté, ton bon plan est retiré.") : t("Merci ! Il est retiré pour tout le monde."), "success");
         } else {
           setDeals(
             (list) =>
@@ -60,10 +62,10 @@ export function useDealVotes(setDeals: React.Dispatch<React.SetStateAction<Deal[
                   : d,
               ) ?? list,
           );
-          showToast("Merci ! C'est confirmé pour les suivants.", "success");
+          showToast(t("Merci ! C'est confirmé pour les suivants."), "success");
         }
       } catch (e) {
-        showToast(e instanceof Error ? e.message : "Ton avis n'a pas pu être envoyé.", "error");
+        showToast(e instanceof Error ? e.message : t("Ton avis n'a pas pu être envoyé."), "error");
       } finally {
         setVoting(null);
       }
@@ -93,14 +95,14 @@ export function DealCard({
     <View style={styles.card}>
       <View style={styles.top}>
         {photo ? (
-          <Pressable onPress={() => onOpenPhoto(photo)} accessibilityRole="button" accessibilityLabel="Voir la photo de l'étiquette">
+          <Pressable onPress={() => onOpenPhoto(photo)} accessibilityRole="button" accessibilityLabel={t("Voir la photo de l'étiquette")}>
             <Image source={{ uri: imageUrl(photo) }} style={styles.photo} resizeMode="cover" />
             <View style={styles.photoBadge}>
               <Ionicons name="expand" size={12} color={colors.white} />
             </View>
           </Pressable>
         ) : (
-          <Pressable onPress={onOpenProduct} accessibilityRole="button" accessibilityLabel={`Voir ${deal.product}`}>
+          <Pressable onPress={onOpenProduct} accessibilityRole="button" accessibilityLabel={t("Voir {product}", { product: deal.product })}>
             <ProductThumb uri={deal.image_url} size={76} />
           </Pressable>
         )}
@@ -119,8 +121,8 @@ export function DealCard({
           )}
         </Pressable>
         <View style={styles.prices}>
-          <PriceTag value={deal.price} size="md" />
-          {deal.regular_price ? <PriceTag value={deal.regular_price} size="sm" tone="muted" struck /> : null}
+          <PriceTag value={deal.price} currency={deal.currency} size="md" />
+          {deal.regular_price ? <PriceTag value={deal.regular_price} currency={deal.currency} size="sm" tone="muted" struck /> : null}
         </View>
       </View>
 
@@ -128,41 +130,41 @@ export function DealCard({
         onPress={() => openDirections(deal.store_latitude, deal.store_longitude, deal.store_name)}
         style={styles.store}
         accessibilityRole="button"
-        accessibilityLabel={`Itinéraire vers ${deal.store_name}`}
+        accessibilityLabel={t("Itinéraire vers {store}", { store: deal.store_name })}
       >
         <Ionicons name="storefront-outline" size={16} color={colors.ink} />
         <Text style={[type.small, { flex: 1, color: colors.ink }]} numberOfLines={1}>
           {deal.chain}
           {deal.distance_km != null ? ` · ${distance(deal.distance_km)}` : ""}
         </Text>
-        <Text style={styles.go}>Y aller</Text>
+        <Text style={styles.go}>{t("Y aller")}</Text>
         <Ionicons name="navigate" size={15} color={colors.ink} />
       </Pressable>
 
       <View style={styles.trust}>
-        {deal.has_proof && <Meta icon="camera-outline" color={colors.good} text="Photo de l'étiquette" />}
-        {deal.gps_verified && <Meta icon="location" color={colors.good} text="Relevé sur place" />}
+        {deal.has_proof && <Meta icon="camera-outline" color={colors.good} text={t("Photo de l'étiquette")} />}
+        {deal.gps_verified && <Meta icon="location" color={colors.good} text={t("Relevé sur place")} />}
         {deal.confirmations > 0 && (
           <Meta
             icon="people-outline"
             color={colors.good}
-            text={`Confirmé par ${deal.confirmations} personne${deal.confirmations > 1 ? "s" : ""}`}
+            text={tn(deal.confirmations, "Confirmé par {n} personne", "Confirmé par {n} personnes")}
           />
         )}
-        <ContributorMeta badge={deal.contributor} fallback={deal.source_label} />
+        <ContributorMeta badge={deal.contributor} fallback={sourceName(deal.source, deal.source_label)} />
       </View>
 
       {deal.is_mine ? (
         <Row style={styles.actions}>
-          <Text style={[type.small, { flex: 1 }]}>C'est ton bon plan. Il n'y en a plus ?</Text>
-          <Button label="Plus là" icon="close" variant="secondary" compact loading={voting} onPress={() => onVote(-1)} />
+          <Text style={[type.small, { flex: 1 }]}>{t("C'est ton bon plan. Il n'y en a plus ?")}</Text>
+          <Button label={t("Plus là")} icon="close" variant="secondary" compact loading={voting} onPress={() => onVote(-1)} />
         </Row>
       ) : (
         <View style={styles.actions}>
-          <Text style={type.bodyStrong}>{deal.my_vote === 1 ? "Merci, tu l'as confirmé." : "Il en reste en rayon ?"}</Text>
+          <Text style={type.bodyStrong}>{deal.my_vote === 1 ? t("Merci, tu l'as confirmé.") : t("Il en reste en rayon ?")}</Text>
           <Row>
             <Button
-              label={deal.my_vote === 1 ? "Confirmé" : "Toujours là"}
+              label={deal.my_vote === 1 ? t("Confirmé") : t("Toujours là")}
               icon={deal.my_vote === 1 ? "checkmark-circle" : "checkmark"}
               variant={deal.my_vote === 1 ? "good" : "secondary"}
               compact
@@ -170,7 +172,7 @@ export function DealCard({
               onPress={() => onVote(1)}
               style={{ flex: 1 }}
             />
-            <Button label="Plus là" icon="close" variant="secondary" compact disabled={voting} onPress={() => onVote(-1)} style={{ flex: 1 }} />
+            <Button label={t("Plus là")} icon="close" variant="secondary" compact disabled={voting} onPress={() => onVote(-1)} style={{ flex: 1 }} />
           </Row>
         </View>
       )}
@@ -194,7 +196,7 @@ export function DealRow({ deal, onPress }: { deal: Deal; onPress: () => void }) 
       </View>
       <View style={{ alignItems: "flex-end", gap: 3 }}>
         <PromoSticker label={dealSticker(deal)} small />
-        <PriceTag value={deal.price} size="sm" />
+        <PriceTag value={deal.price} currency={deal.currency} size="sm" />
       </View>
     </Pressable>
   );

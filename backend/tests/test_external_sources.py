@@ -30,6 +30,7 @@ OPEN_PRICES_ITEM = {
         "osm_name": "Carrefour Express Nancy Leopold", "osm_brand": "Carrefour Express",
         "osm_tag_key": "shop", "osm_tag_value": "convenience",
         "osm_address_postcode": "54100", "osm_address_city": "Nancy",
+        "osm_address_country_code": "FR",
         "osm_lat": 48.6945513, "osm_lon": 6.1775365,
     },
     "proof": {"id": 138142, "file_path": "0319/eO7zuPUmSS.webp", "type": "PRICE_TAG"},
@@ -65,12 +66,15 @@ def test_open_prices_sync(factory, db, monkeypatch):
     product = factory.product()
     provider = open_prices.OpenPricesProvider()
 
-    assert provider.sync_product(db, product) == 2
+    # Les prix dans une autre monnaie sont gardés avec leur monnaie (jamais convertis)
+    assert provider.sync_product(db, product) == 3
     store = db.query(Store).one()
     assert (store.osm_type, store.osm_id, store.chain) == ("node", 3423864836, "Carrefour Express")
+    assert store.country == "FR"
     obs = {o.external_id: o for o in db.query(PriceObservation).all()}
     assert obs["341942"].proof_image_url == "https://prices.openfoodfacts.org/img/0319/eO7zuPUmSS.webp"
     assert obs["341943"].promotion_type == "loyalty" and float(obs["341943"].regular_price) == 4.79
+    assert (obs["341942"].currency, obs["9"].currency) == ("EUR", "USD")
 
     # Synchronisé récemment : pas de nouvel appel
     assert provider.sync_product(db, product) == 0 and len(calls) == 1
@@ -78,7 +82,7 @@ def test_open_prices_sync(factory, db, monkeypatch):
     product.prices_synced_at = datetime.now(timezone.utc) - timedelta(days=1)
     db.commit()
     assert provider.sync_product(db, product) == 0 and len(calls) == 2
-    assert db.query(PriceObservation).count() == 2
+    assert db.query(PriceObservation).count() == 3
 
 
 def test_parse_overpass():

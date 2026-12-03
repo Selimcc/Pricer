@@ -55,7 +55,8 @@ def from_off(product_quantity, product_quantity_unit, quantity_text) -> tuple[De
 
 
 def unit_price(price: float, quantity_value, quantity_unit) -> tuple[float | None, str | None]:
-    """Prix ramené au kilo (g) ou au litre (ml), arrondi au centime supérieur à partir de 0,5."""
+    """Prix ramené au kilo (g), au litre (ml) ou à l'unité, arrondi au centième supérieur à partir
+    de 0,5 -> (prix, « kg » | « l » | « unit »). La monnaie est celle du prix."""
     if not quantity_value or not quantity_unit:
         return None, None
     value = Decimal(str(quantity_value))
@@ -64,9 +65,20 @@ def unit_price(price: float, quantity_value, quantity_unit) -> tuple[float | Non
     amount = Decimal(str(price))
     if quantity_unit in ("g", "ml"):
         per = amount * 1000 / value
-        label = "€/kg" if quantity_unit == "g" else "€/L"
+        unit = "kg" if quantity_unit == "g" else "l"
     elif quantity_unit == "unit":
-        per, label = amount / value, "€/unité"
+        per, unit = amount / value, "unit"
     else:
         return None, None
-    return float(per.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)), label
+    return float(per.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)), unit
+
+
+UNIT_SUFFIX = {"kg": "kg", "l": "L", "unit": "unité"}
+
+
+def unit_price_label(unit: str | None, currency: str) -> str | None:
+    """« €/kg », « CHF/L » : libellé gardé pour les anciennes versions de l'app."""
+    if not unit:
+        return None
+    symbol = "€" if currency == "EUR" else currency
+    return f"{symbol}/{UNIT_SUFFIX[unit]}"

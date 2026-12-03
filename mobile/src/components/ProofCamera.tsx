@@ -8,6 +8,7 @@ import { colors, fonts, space, type } from "../theme";
 import { Button, EmptyState, IconButton } from "../ui";
 import { AppModal } from "./AppModal";
 import { PHOTO_MODES as MODES, type PhotoMode } from "./photoModes";
+import { t } from "../i18n";
 
 /** Appareil photo plein écran : étiquette de prix ou emballage du produit. */
 export function ProofCamera({
@@ -43,26 +44,26 @@ export function ProofCamera({
       {!permission?.granted ? (
         <View style={[styles.permission, { paddingTop: insets.top + space.lg }]}>
           <View style={{ alignSelf: "flex-start" }}>
-            <IconButton icon="close" label="Fermer" onPress={onClose} />
+            <IconButton icon="close" label={t("Fermer")} onPress={onClose} />
           </View>
           <EmptyState
             icon="camera-outline"
-            title={m.title}
-            text={m.permission}
-            action={<Button label="Autoriser la caméra" icon="camera" onPress={requestPermission} />}
+            title={t(m.title)}
+            text={t(m.permission)}
+            action={<Button label={t("Autoriser la caméra")} icon="camera" onPress={requestPermission} />}
           />
         </View>
       ) : (
         <View style={styles.dark}>
           <CameraView ref={camera} style={StyleSheet.absoluteFill} facing="back" />
           <View style={[styles.top, { paddingTop: insets.top + space.sm }]}>
-            <IconButton icon="close" label="Annuler" tone="glass" onPress={onClose} />
-            <Text style={styles.title}>{m.title}</Text>
+            <IconButton icon="close" label={t("Annuler")} tone="glass" onPress={onClose} />
+            <Text style={styles.title}>{t(m.title)}</Text>
             <View style={{ width: 42 }} />
           </View>
           <View style={[styles.bottom, { paddingBottom: insets.bottom + space.lg }]}>
-            <Text style={styles.hint}>{m.hint}</Text>
-            <Button label="Prendre la photo" icon="camera" onPress={take} loading={taking} />
+            <Text style={styles.hint}>{t(m.hint)}</Text>
+            <Button label={t("Prendre la photo")} icon="camera" onPress={take} loading={taking} />
           </View>
         </View>
       )}

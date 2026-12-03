@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from app.services.ean import normalize_ean
-from app.services.quantity import from_off, parse_quantity, unit_price
+from app.services.quantity import from_off, parse_quantity, unit_price, unit_price_label
 from app.services.scoring import confidence_for
 
 
@@ -35,8 +35,9 @@ def test_parse_quantity():
 
 
 def test_unit_price():
-    assert unit_price(4.19, Decimal(400), "g") == (10.48, "€/kg")
-    assert unit_price(2.10, Decimal(1500), "ml") == (1.4, "€/L")
+    assert unit_price(4.19, Decimal(400), "g") == (10.48, "kg")
+    assert unit_price(2.10, Decimal(1500), "ml") == (1.4, "l")
+    assert unit_price_label("kg", "EUR") == "€/kg" and unit_price_label("l", "CHF") == "CHF/L"
     assert unit_price(2.10, None, None) == (None, None)
 
 

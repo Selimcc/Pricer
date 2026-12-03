@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ApiError, api } from "../api";
 import { BarcodeCamera } from "../components/BarcodeCamera";
 import { isValidBarcode } from "../format";
+import { t, tn } from "../i18n";
 import { isWeb } from "../platform";
 import { useApp } from "../state";
 import { colors, fonts, space, type } from "../theme";
@@ -27,7 +28,7 @@ export function ScannerScreen({ mode }: { mode: "lookup" | "list" | "deal" }) {
     if (busy.current) return;
     const code = data.replace(/\D/g, "");
     if (!isValidBarcode(code)) {
-      setHint("Lecture imparfaite : garde le code-barres bien à plat et éclairé.");
+      setHint(t("Lecture imparfaite : garde le code-barres bien à plat et éclairé."));
       return;
     }
     const now = Date.now();
@@ -49,14 +50,14 @@ export function ScannerScreen({ mode }: { mode: "lookup" | "list" | "deal" }) {
       bumpList();
       setAdded((n) => n + 1);
       setHint(null);
-      showToast(`Ajouté : ${item.product.name}`, "success");
+      showToast(t("Ajouté : {product}", { product: item.product.name }), "success");
     } catch (e) {
       if (e instanceof ApiError && e.code === "product_not_found") {
-        showToast("Produit inconnu : ajoute-le d'abord.", "error");
+        showToast(t("Produit inconnu : ajoute-le d'abord."), "error");
         replace({ name: "createProduct", ean: code });
         return;
       }
-      showToast(e instanceof Error ? e.message : "Impossible d'ajouter ce produit.", "error");
+      showToast(e instanceof Error ? e.message : t("Impossible d'ajouter ce produit."), "error");
     } finally {
       setTimeout(() => (busy.current = false), 900);
     }
@@ -69,13 +70,13 @@ export function ScannerScreen({ mode }: { mode: "lookup" | "list" | "deal" }) {
     return (
       <View style={[styles.permission, { paddingTop: insets.top + space.lg }]}>
         <View style={{ alignSelf: "flex-start" }}>
-          <IconButton icon="close" label="Fermer" onPress={pop} />
+          <IconButton icon="close" label={t("Fermer")} onPress={pop} />
         </View>
         <EmptyState
           icon="camera-outline"
-          title="La caméra sert à lire les codes-barres"
-          text="Aucune photo n'est prise pendant le scan. Tu peux aussi taper le code à la main depuis l'accueil."
-          action={<Button label="Autoriser la caméra" icon="camera" onPress={requestPermission} />}
+          title={t("La caméra sert à lire les codes-barres")}
+          text={t("Aucune photo n'est prise pendant le scan. Tu peux aussi taper le code à la main depuis l'accueil.")}
+          action={<Button label={t("Autoriser la caméra")} icon="camera" onPress={requestPermission} />}
         />
       </View>
     );
@@ -85,14 +86,14 @@ export function ScannerScreen({ mode }: { mode: "lookup" | "list" | "deal" }) {
     <View style={styles.dark}>
       <BarcodeCamera style={StyleSheet.absoluteFill} torch={torch} onTorchAvailable={setTorchAvailable} onScan={onScan} />
       <View style={[styles.top, { paddingTop: insets.top + space.sm }]}>
-        <IconButton icon="close" label="Fermer le scanner" tone="glass" onPress={pop} />
-        <Text style={styles.title}>{mode === "list" ? "Ajouter à ma liste" : mode === "deal" ? "Date courte" : "Scanner un produit"}</Text>
+        <IconButton icon="close" label={t("Fermer le scanner")} tone="glass" onPress={pop} />
+        <Text style={styles.title}>{mode === "list" ? t("Ajouter à ma liste") : mode === "deal" ? t("Date courte") : t("Scanner un produit")}</Text>
         {torchAvailable ? (
           <IconButton
             icon={torch ? "flash" : "flash-outline"}
-            label={torch ? "Éteindre la lampe" : "Allumer la lampe"}
+            label={torch ? t("Éteindre la lampe") : t("Allumer la lampe")}
             tone="glass"
-            onPress={() => setTorch((t) => !t)}
+            onPress={() => setTorch((on) => !on)}
           />
         ) : (
           <View style={{ width: 42 }} />
@@ -114,16 +115,16 @@ export function ScannerScreen({ mode }: { mode: "lookup" | "list" | "deal" }) {
           {hint ??
             (mode === "list"
               ? added > 0
-                ? `${added} produit${added > 1 ? "s" : ""} ajouté${added > 1 ? "s" : ""}. Continue ou termine.`
-                : "Scanne les produits un par un, ils s'ajoutent à ta liste."
+                ? tn(added, "{n} produit ajouté. Continue ou termine.", "{n} produits ajoutés. Continue ou termine.")
+                : t("Scanne les produits un par un, ils s'ajoutent à ta liste.")
               : mode === "deal"
-                ? "Scanne le produit à date courte : tu indiqueras ensuite son prix réduit."
-                : "Vise le code-barres, la recherche part toute seule.")}
+                ? t("Scanne le produit à date courte : tu indiqueras ensuite son prix réduit.")
+                : t("Vise le code-barres, la recherche part toute seule."))}
         </Text>
         {mode === "list" ? (
-          <Button label="Terminé" icon="checkmark" onPress={pop} />
+          <Button label={t("Terminé")} icon="checkmark" onPress={pop} />
         ) : (
-          <Button label="Taper le code à la main" variant="secondary" icon="keypad-outline" onPress={pop} />
+          <Button label={t("Taper le code à la main")} variant="secondary" icon="keypad-outline" onPress={pop} />
         )}
       </View>
     </View>

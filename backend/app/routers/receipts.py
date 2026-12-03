@@ -16,13 +16,14 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.i18n import amount, tr
 from app.db import get_db
 from app.models import PriceObservation, Product, Receipt, ReceiptLine, Store
 from app.routers.deps import api_error, read_image, resolve_product
 from app.routers.stores import store_out
 from app.schemas import ProductOut
 from app.schemas.schemas import USER_ID_PATTERN, ReceiptAction, ReceiptLineUpdate, ReceiptUpdate
-from app.services import geo, osm, pricing, ratelimit
+from app.services import currencies, geo, osm, pricing, ratelimit
 from app.services.receipts import matching
 from app.services.receipts.ocr import OcrFailed, OcrUnavailable, extract_text
 from app.services.receipts.parser import ParsedLine, detect_chain, parse_receipt_text, strip_accents
@@ -85,12 +86,13 @@ def receipt_out(db: Session, receipt: Receipt) -> dict:
         Product.id.in_([ln.product_id for ln in lines if ln.product_id]))).all()} if lines else {}
     store = db.get(Store, receipt.store_id) if receipt.store_id else None
     lines_sum = sum((Decimal(ln.line_total) - (ln.discount or 0) for ln in lines), Decimal(0))
+    currency = currencies.for_store(store) if store else currencies.DEFAULT_CURRENCY
     warning = None
     if receipt.total and abs(lines_sum - receipt.total) > Decimal("0.05"):
-        warning = (f"Les lignes lues font {lines_sum:.2f} € sur un total de {receipt.total:.2f} € : "
-                   "certaines lignes ont pu être mal lues.").replace(".", ",")
+        warning = tr("Les lignes lues font {sum} sur un total de {total} : certaines lignes ont pu être mal lues.",
+                     sum=amount(lines_sum, currency), total=amount(receipt.total, currency))
     elif not lines:
-        warning = "Aucune ligne d'article n'a pu être lue. Reprends la photo bien à plat, avec plus de lumière."
+        warning = tr("Aucune ligne d'article n'a pu être lue. Reprends la photo bien à plat, avec plus de lumière.")
     return {
         "id": receipt.id,
         "status": receipt.status,
@@ -150,7 +152,7 @@ async def upload_receipt(
     try:
         text = extract_text(data)
     except OcrUnavailable as exc:
-        raise api_error(503, "ocr_unavailable", str(exc))
+        raise api_error(503, "ocr_unavailable", str(exc))  # phrase française de l'exception, traduite
     except OcrFailed as exc:
         raise api_error(503, "ocr_failed", str(exc))
     except Exception:
@@ -245,14 +247,15 @@ def publish_receipt(receipt_id: int, payload: ReceiptAction, db: Session = Depen
         ReceiptLine.product_id.is_not(None), ReceiptLine.is_weighted.is_(False),
     )).all()
     published, flagged = 0, 0
+    currency = currencies.for_store(store)
     for line in lines:
         price = effective_price(line)
-        med, count = pricing.recent_median(db, line.product_id)
+        med, count = pricing.recent_median(db, line.product_id, currency)
         is_flagged = bool(med and count >= 3 and not (0.4 * med <= float(price) <= 2.5 * med))
         promo = promotion_for(line)
         result = db.execute(
             insert(PriceObservation).values(
-                product_id=line.product_id, store_id=store.id, user_id=receipt.user_id, price=price,
+                product_id=line.product_id, store_id=store.id, user_id=receipt.user_id, price=price, currency=currency,
                 is_promotion=promo is not None, promotion_type=promo,
                 promotion_label=(line.discount_label or "Promotion").title() if promo else None,
                 regular_price=Decimal(line.unit_price) if promo else None,
@@ -272,11 +275,14 @@ def publish_receipt(receipt_id: int, payload: ReceiptAction, db: Session = Depen
     out = receipt_out(db, receipt)
     out["published_now"] = published
     out["message"] = (
-        f"{published} prix publié{'s' if published > 1 else ''} grâce à ton ticket. Merci !"
-        if published else "Aucune ligne associée à un produit : rien à publier pour l'instant."
+        tr("{n} prix publiés grâce à ton ticket. Merci !" if published > 1 else "{n} prix publié grâce à ton ticket. Merci !",
+           n=published)
+        if published else tr("Aucune ligne associée à un produit : rien à publier pour l'instant.")
     )
     if flagged:
-        out["message"] += f" {flagged} prix inhabituel{'s' if flagged > 1 else ''} sera vérifié par la communauté."
+        out["message"] += " " + tr(
+            "{n} prix inhabituels seront vérifiés par la communauté." if flagged > 1
+            else "{n} prix inhabituel sera vérifié par la communauté.", n=flagged)
     return out
 
 

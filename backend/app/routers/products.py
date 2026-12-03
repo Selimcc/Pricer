@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
@@ -9,7 +10,7 @@ from app.models import PriceObservation, Product, Store
 from app.routers.deps import api_error, clean_ean, read_image, require_product, resolve_product, store_public_photo
 from app.schemas import ProductCreate, ProductOut
 from app.schemas.schemas import USER_ID_PATTERN
-from app.services import equivalents, geo, osm, pricing
+from app.services import currencies, equivalents, geo, osm, pricing
 from app.services.providers import sync_product_prices
 from app.services.quantity import parse_quantity
 
@@ -89,7 +90,10 @@ def comparison(
     sync_product_prices(db, product)
 
     stores = geo.stores_within(db, latitude, longitude, radius_km)
-    rows = list(pricing.current_prices(db, [product], stores, user_id).values())
+    # Une seule monnaie par comparaison : celle de la zone (près d'une frontière, on ne compare
+    # pas des euros et des francs suisses).
+    currency = currencies.of_area(stores)
+    rows = list(pricing.current_prices(db, [product], stores, user_id, currency=currency).values())
     rows.sort(key=lambda r: (r["price"], -r["confidence"]))
 
     best_price = rows[0]["price"] if rows else None
@@ -97,20 +101,23 @@ def comparison(
         row["rank"] = index + 1
         row["savings_vs_best"] = round(row["price"] - best_price, 2)
 
-    stats = pricing.price_stats(db, product)
+    stats = pricing.price_stats(db, product, currency=currency)
 
     # Rien de proche et récent : on montre quand même ce qu'on sait, à titre indicatif,
     # plutôt que de répondre « aucun prix » alors que des relevés existent.
     fallback = None
     if not rows:
         far_stores = geo.stores_within(db, latitude, longitude, FALLBACK_RADIUS_KM, limit=1000)
-        far_rows = pricing.current_prices(db, [product], far_stores, user_id, max_age_days=FALLBACK_MAX_AGE_DAYS)
+        far_currency = currencies.of_area(far_stores)
+        far_rows = pricing.current_prices(db, [product], far_stores, user_id, max_age_days=FALLBACK_MAX_AGE_DAYS,
+                                          currency=far_currency)
         nearest_rows = sorted(far_rows.values(), key=lambda r: r["distance_km"])[:5]
         fallback = {
             "radius_km": FALLBACK_RADIUS_KM,
             "max_age_days": FALLBACK_MAX_AGE_DAYS,
+            "currency": far_currency,
             "results": nearest_rows,
-            "price_stats": pricing.price_stats(db, product, days=FALLBACK_MAX_AGE_DAYS),
+            "price_stats": pricing.price_stats(db, product, days=FALLBACK_MAX_AGE_DAYS, currency=far_currency),
         }
 
     nearest = min(rows, key=lambda r: r["distance_km"]) if rows else None
@@ -120,6 +127,7 @@ def comparison(
 
     return {
         "product": ProductOut.model_validate(product),
+        "currency": currency,
         "results": rows,
         "best_price": best_price,
         "store_count": len(rows),
@@ -130,7 +138,7 @@ def comparison(
         "sources": sources,
         "fallback": fallback,
         # Mêmes produits sous d'autres marques (ligne de courses commune), avec leur meilleur prix autour
-        "equivalents": equivalents.best_equivalent_prices(db, product, stores),
+        "equivalents": equivalents.best_equivalent_prices(db, product, stores, currency),
         "area": {
             "radius_km": radius_km,
             "stores_in_area": len(stores),
@@ -140,8 +148,11 @@ def comparison(
 
 
 @router.get("/{ean}/history")
-def history(ean: str, days: int = Query(90, ge=7, le=365), db: Session = Depends(get_db)):
-    """Tous les relevés récents du produit (pour un graphique d'évolution)."""
+def history(ean: str, days: int = Query(90, ge=7, le=365),
+            currency: str | None = Query(None, pattern=r"^[A-Z]{3}$", description="Monnaie (celle de la comparaison)"),
+            db: Session = Depends(get_db)):
+    """Tous les relevés récents du produit dans une monnaie (pour un graphique d'évolution).
+    Sans monnaie : celle de la plupart des relevés."""
     product = require_product(db, ean)
     since = datetime.now(timezone.utc) - timedelta(days=days)
     rows = db.execute(
@@ -151,9 +162,14 @@ def history(ean: str, days: int = Query(90, ge=7, le=365), db: Session = Depends
                pricing.shelf_price())
         .order_by(PriceObservation.observed_at)
     ).all()
+    if currency is None:
+        counts = Counter(obs.currency for obs, _ in rows)
+        currency = counts.most_common(1)[0][0] if counts else currencies.DEFAULT_CURRENCY
+    rows = [(obs, store) for obs, store in rows if obs.currency == currency]
     return {
         "product": ProductOut.model_validate(product),
-        "stats": pricing.price_stats(db, product, days),
+        "currency": currency,
+        "stats": pricing.price_stats(db, product, days, currency=currency),
         "points": [
             {
                 "observed_at": obs.observed_at,

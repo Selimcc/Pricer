@@ -8,6 +8,7 @@ import { downscalePhoto } from "../webPhoto";
 import { AppModal } from "./AppModal";
 import type { ProofCamera as NativeProofCamera } from "./ProofCamera";
 import { PHOTO_MODES, type PhotoMode } from "./photoModes";
+import { t } from "../i18n";
 
 /**
  * Photo, version navigateur : l'appareil photo du téléphone lui-même, en pleine résolution,
@@ -45,7 +46,7 @@ export function ProofCamera({
     event.target.value = ""; // reprendre la même photo doit redéclencher l'événement
     if (!file) return;
     if (!file.type.startsWith("image/")) {
-      setProblem("Ce fichier n'est pas une photo.");
+      setProblem(t("Ce fichier n'est pas une photo."));
       return;
     }
     setPreparing(true);
@@ -53,7 +54,7 @@ export function ProofCamera({
     try {
       onCapture(await downscalePhoto(file, m.maxSide, m.compress));
     } catch {
-      setProblem("Cette photo n'a pas pu être lue. Reprends-la, ou choisis-en une autre.");
+      setProblem(t("Cette photo n'a pas pu être lue. Reprends-la, ou choisis-en une autre."));
     } finally {
       setPreparing(false);
     }
@@ -63,15 +64,15 @@ export function ProofCamera({
     <AppModal visible={visible} onClose={onClose}>
       <View style={styles.screen}>
         <View style={styles.head}>
-          <IconButton icon="close" label="Annuler" onPress={onClose} />
+          <IconButton icon="close" label={t("Annuler")} onPress={onClose} />
         </View>
         <View style={styles.body}>
           <View style={styles.icon}>
             <Ionicons name={mode === "receipt" ? "receipt-outline" : mode === "product" ? "cube-outline" : "pricetag-outline"} size={34} color={colors.ink} />
           </View>
-          <Text style={styles.title}>{m.title}</Text>
-          <Text style={[type.body, styles.center]}>{m.hint}</Text>
-          <Text style={[type.small, styles.center]}>{m.permission}</Text>
+          <Text style={styles.title}>{t(m.title)}</Text>
+          <Text style={[type.body, styles.center]}>{t(m.hint)}</Text>
+          <Text style={[type.small, styles.center]}>{t(m.permission)}</Text>
 
           <View style={styles.buttonWrap}>
             <View style={styles.button} pointerEvents="none">
@@ -80,7 +81,7 @@ export function ProofCamera({
               ) : (
                 <>
                   <Ionicons name="camera" size={22} color={colors.white} />
-                  <Text style={styles.buttonText}>Prendre la photo</Text>
+                  <Text style={styles.buttonText}>{t("Prendre la photo")}</Text>
                 </>
               )}
             </View>
@@ -91,11 +92,11 @@ export function ProofCamera({
               {...(mode === "price" ? { capture: "environment" } : {})}
               onChange={onFile}
               disabled={preparing}
-              aria-label="Prendre la photo"
+              aria-label={t("Prendre la photo")}
               style={inputStyle}
             />
           </View>
-          {mode !== "price" && <Text style={[type.tiny, styles.center]}>Tu peux aussi choisir une photo déjà prise.</Text>}
+          {mode !== "price" && <Text style={[type.tiny, styles.center]}>{t("Tu peux aussi choisir une photo déjà prise.")}</Text>}
           {problem && <Text style={[type.small, styles.center, { color: colors.bad }]}>{problem}</Text>}
         </View>
       </View>

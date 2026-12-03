@@ -5,7 +5,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ApiError, api } from "../api";
 import { InstallSteps } from "../components/InstallSteps";
-import { API_URL } from "../config";
+import { API_URL, APP_NAME } from "../config";
+import { t } from "../i18n";
 import { canSuggestInstall } from "../platform";
 import { useApp } from "../state";
 import { colors, fonts, radius, space, type } from "../theme";
@@ -29,12 +30,12 @@ export function WelcomeScreen() {
   async function submit() {
     const typed = key.trim();
     if (!typed) {
-      setError("Entre la clé d'accès qu'on t'a donnée.");
+      setError(t("Entre la clé d'accès qu'on t'a donnée."));
       return;
     }
     const address = url.trim().replace(/\/$/, "");
     if (showServer && !/^https?:\/\/.+/.test(address)) {
-      setError("L'adresse du serveur doit commencer par https:// (ou http:// pour un serveur maison).");
+      setError(t("L'adresse du serveur doit commencer par https:// (ou http:// pour un serveur maison)."));
       return;
     }
     setChecking(true);
@@ -44,13 +45,13 @@ export function WelcomeScreen() {
     try {
       await api.ping();
       await checkServer();
-      showToast("C'est parti ! Scanne ton premier produit.", "success");
+      showToast(t("C'est parti ! Scanne ton premier produit."), "success");
     } catch (e) {
       setApiKeyOverride(null);
       setError(
         e instanceof ApiError && e.code === "api_key_required"
-          ? "Cette clé n'est pas la bonne. Vérifie-la, majuscules comprises."
-          : "Pas de réponse du serveur. Vérifie ta connexion, puis réessaie.",
+          ? t("Cette clé n'est pas la bonne. Vérifie-la, majuscules comprises.")
+          : t("Pas de réponse du serveur. Vérifie ta connexion, puis réessaie."),
       );
     } finally {
       setChecking(false);
@@ -63,15 +64,15 @@ export function WelcomeScreen() {
         contentContainerStyle={[styles.body, { paddingTop: insets.top + space.xxl, paddingBottom: insets.bottom + space.xl }]}
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={styles.brand}>Pricer</Text>
-        <Text style={styles.lead}>Le vrai prix de tes courses, dans les magasins autour de toi.</Text>
+        <Text style={styles.brand}>{APP_NAME}</Text>
+        <Text style={styles.lead}>{t("Le vrai prix de tes courses, dans les magasins autour de toi.")}</Text>
 
         {suggestInstall && (
           <View style={styles.install}>
-            <Text style={styles.installTitle}>D'abord, installe l'app</Text>
+            <Text style={styles.installTitle}>{t("D'abord, installe l'app")}</Text>
             <InstallSteps />
             <Text style={styles.installNote}>
-              L'app installée a sa propre mémoire : entre ta clé une fois dedans, pas ici dans le navigateur.
+              {t("L'app installée a sa propre mémoire : entre ta clé une fois dedans, pas ici dans le navigateur.")}
             </Text>
           </View>
         )}
@@ -81,24 +82,24 @@ export function WelcomeScreen() {
             <View style={styles.keyIcon}>
               <Ionicons name="key-outline" size={20} color={colors.ink} />
             </View>
-            <Text style={type.heading}>Ta clé d'accès</Text>
+            <Text style={type.heading}>{t("Ta clé d'accès")}</Text>
           </View>
-          <Text style={type.small}>Pricer est en test privé. Entre la clé qu'on t'a donnée pour voir les prix.</Text>
+          <Text style={type.small}>{t("Pricer est en test privé. Entre la clé qu'on t'a donnée pour voir les prix.")}</Text>
           <TextInput
             value={key}
-            onChangeText={(t) => {
-              setKey(t);
+            onChangeText={(value) => {
+              setKey(value);
               setError(null);
             }}
             onSubmitEditing={submit}
-            placeholder="Clé d'accès"
+            placeholder={t("Clé d'accès")}
             placeholderTextColor={colors.muted}
             autoCapitalize="none"
             autoCorrect={false}
             secureTextEntry
             returnKeyType="go"
             style={styles.input}
-            accessibilityLabel="Clé d'accès"
+            accessibilityLabel={t("Clé d'accès")}
           />
           {showServer && (
             <TextInput
@@ -110,7 +111,7 @@ export function WelcomeScreen() {
               autoCorrect={false}
               keyboardType="url"
               style={styles.input}
-              accessibilityLabel="Adresse du serveur"
+              accessibilityLabel={t("Adresse du serveur")}
             />
           )}
           {error && (
@@ -119,12 +120,12 @@ export function WelcomeScreen() {
               <Text style={[type.small, { flex: 1, color: colors.bad }]}>{error}</Text>
             </View>
           )}
-          <Button label="Continuer" icon="arrow-forward" onPress={submit} loading={checking} />
+          <Button label={t("Continuer")} icon="arrow-forward" onPress={submit} loading={checking} />
         </View>
 
         {!showServer && (
           <Pressable onPress={() => setShowServer(true)} style={styles.link} accessibilityRole="button">
-            <Text style={styles.linkText}>Utiliser un autre serveur</Text>
+            <Text style={styles.linkText}>{t("Utiliser un autre serveur")}</Text>
           </Pressable>
         )}
       </ScrollView>

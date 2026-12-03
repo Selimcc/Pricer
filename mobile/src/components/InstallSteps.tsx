@@ -2,25 +2,37 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 
+import { t } from "../i18n";
 import { iosBrowser } from "../platform";
 import { colors, fonts, radius, space, type } from "../theme";
 
 type IconName = React.ComponentProps<typeof Ionicons>["name"];
 
-const B = ({ children }: { children: React.ReactNode }) => <Text style={{ fontFamily: fonts.semibold }}>{children}</Text>;
+/** « Touche **Partager** » : les mots entre ** (noms des boutons d'iOS) sont en gras. */
+function bold(text: string): React.ReactNode {
+  return text.split("**").map((part, i) =>
+    i % 2 ? (
+      <Text key={i} style={{ fontFamily: fonts.semibold }}>
+        {part}
+      </Text>
+    ) : (
+      part
+    ),
+  );
+}
 
 /** Les gestes pour installer la version web sur un iPhone, selon le navigateur et sa version. */
 function steps(): { icon: IconName; text: React.ReactNode }[] {
   const { safari, version } = iosBrowser();
-  const first: { icon: IconName; text: React.ReactNode } = !safari
-    ? { icon: "share-outline", text: <>Ouvre le menu <B>Partager</B> du navigateur</> }
+  const first: { icon: IconName; text: string } = !safari
+    ? { icon: "share-outline", text: t("Ouvre le menu **Partager** du navigateur") }
     : version !== null && version >= 26
-      ? { icon: "ellipsis-horizontal-circle-outline", text: <>Touche <B>⋯</B> à côté de l'adresse, puis <B>Partager</B></> }
-      : { icon: "share-outline", text: <>Touche <B>Partager</B>, en bas de Safari</> };
+      ? { icon: "ellipsis-horizontal-circle-outline", text: t("Touche **⋯** à côté de l'adresse, puis **Partager**") }
+      : { icon: "share-outline", text: t("Touche **Partager**, en bas de Safari") };
   return [
-    first,
-    { icon: "add-circle-outline", text: <>Choisis <B>Sur l'écran d'accueil</B>, puis <B>Ajouter</B></> },
-    { icon: "pricetag-outline", text: <>Ouvre Pricer depuis sa nouvelle icône</> },
+    { icon: first.icon, text: bold(first.text) },
+    { icon: "add-circle-outline", text: bold(t("Choisis **Sur l'écran d'accueil**, puis **Ajouter**")) },
+    { icon: "pricetag-outline", text: t("Ouvre Pricer depuis sa nouvelle icône") },
   ];
 }
 

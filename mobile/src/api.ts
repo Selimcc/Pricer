@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 
 import { API_KEY, API_URL, CONTRIBUTE_RADIUS_KM, SEARCH_RADIUS_KM } from "./config";
+import { language, t } from "./i18n";
 import type {
   BasketComparison,
   Comparison,
@@ -81,10 +82,10 @@ function networkError() {
   return new ApiError(
     "network",
     !isHomeServer(baseUrl)
-      ? "Pas de réponse du serveur. Vérifie ta connexion Internet, puis réessaie."
+      ? t("Pas de réponse du serveur. Vérifie ta connexion Internet, puis réessaie.")
       : baseUrl.startsWith("https")
-        ? `Serveur injoignable (${baseUrl}). Vérifie que le PC et le tunnel tournent, et que l'adresse n'a pas changé.`
-        : `Serveur injoignable (${baseUrl}). Vérifie que l'API tourne et que le téléphone est sur le même Wi-Fi que le PC.`,
+        ? t("Serveur injoignable ({url}). Vérifie que le PC et le tunnel tournent, et que l'adresse n'a pas changé.", { url: baseUrl })
+        : t("Serveur injoignable ({url}). Vérifie que l'API tourne et que le téléphone est sur le même Wi-Fi que le PC.", { url: baseUrl }),
   );
 }
 
@@ -98,6 +99,8 @@ async function send(path: string, init: RequestInit): Promise<Response> {
       headers: {
         ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
         ...(apiKey ? { "X-Pricer-Key": apiKey } : {}),
+        // Langue des messages du serveur (erreurs, confirmations)
+        "Accept-Language": language(),
         ...(init.headers as Record<string, string> | undefined),
       },
     });
@@ -140,7 +143,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (response.status === 204) return undefined as T;
   if (response.status === 530 || (response.status === 502 && isHomeServer(baseUrl))) {
-    throw new ApiError("tunnel_down", "Le tunnel ne répond pas : le PC est peut-être éteint ou l'adresse a changé.", response.status);
+    throw new ApiError("tunnel_down", t("Le tunnel ne répond pas : le PC est peut-être éteint ou l'adresse a changé."), response.status);
   }
   const body = await response.json().catch(() => null);
   if (!response.ok) {
@@ -149,19 +152,19 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       throw new ApiError(detail.code, detail.message, response.status);
     }
     if (response.status === 413) {
-      throw new ApiError("image_too_large", "Photo trop lourde pour être envoyée. Reprends-la un peu plus loin.", 413);
+      throw new ApiError("image_too_large", t("Photo trop lourde pour être envoyée. Reprends-la un peu plus loin."), 413);
     }
     // Messages génériques du serveur (en anglais) : remplacés par une explication lisible.
     const generic = typeof detail !== "string" || !detail || FRAMEWORK_MESSAGES.test(detail);
     const message = Array.isArray(detail)
-      ? "Certaines informations sont invalides."
+      ? t("Certaines informations sont invalides.")
       : !generic
         ? detail
         : response.status >= 500
-          ? "Le serveur a un souci. Réessaie dans un moment."
+          ? t("Le serveur a un souci. Réessaie dans un moment.")
           : response.status === 404 || response.status === 405
-            ? "Cette fonction n'existe pas sur ce serveur : il n'est peut-être pas à jour."
-            : "Le serveur a refusé la demande.";
+            ? t("Cette fonction n'existe pas sur ce serveur : il n'est peut-être pas à jour.")
+            : t("Le serveur a refusé la demande.");
     throw new ApiError("http_" + response.status, String(message), response.status);
   }
   return body as T;
@@ -199,8 +202,9 @@ export const api = {
       `/products/${encodeURIComponent(ean)}/comparison${qs({ ...at(coords), radius_km: SEARCH_RADIUS_KM, user_id: userId })}`,
     ),
 
-  history: (ean: string, days = 90) =>
-    request<PriceHistory>(`/products/${encodeURIComponent(ean)}/history${qs({ days })}`),
+  /** Historique dans une monnaie : celle de la comparaison affichée (sinon, celle de la plupart des relevés). */
+  history: (ean: string, days = 90, currency?: string | null) =>
+    request<PriceHistory>(`/products/${encodeURIComponent(ean)}/history${qs({ days, currency })}`),
 
   nearbyStores: (coords: Coords, radiusKm = CONTRIBUTE_RADIUS_KM) =>
     request<Store[]>(`/stores/nearby${qs({ ...at(coords), radius_km: radiusKm })}`),

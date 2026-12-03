@@ -4,6 +4,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, Vie
 
 import { api } from "../api";
 import { distance, money, signedMoney } from "../format";
+import { t, tn } from "../i18n";
 import { openDirections } from "../maps";
 import { useApp } from "../state";
 import { colors, fonts, radius, space, type } from "../theme";
@@ -26,7 +27,7 @@ export function ListScreen() {
       setError(null);
       setItems(await api.list(userId));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Liste indisponible.");
+      setError(e instanceof Error ? e.message : t("Liste indisponible."));
     }
   }, [userId]);
 
@@ -42,7 +43,7 @@ export function ListScreen() {
       return;
     }
     let cancelled = false;
-    const t = setTimeout(async () => {
+    const timer = setTimeout(async () => {
       setBasketLoading(true);
       try {
         const b = await api.compareList(userId, coords);
@@ -55,7 +56,7 @@ export function ListScreen() {
     }, 500);
     return () => {
       cancelled = true;
-      clearTimeout(t);
+      clearTimeout(timer);
     };
   }, [signature, coords.latitude, coords.longitude, userId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -82,7 +83,7 @@ export function ListScreen() {
       await api.addToList(userId, p.ean);
       load();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "Ajout impossible.", "error");
+      showToast(e instanceof Error ? e.message : t("Ajout impossible."), "error");
     }
   }
 
@@ -96,7 +97,7 @@ export function ListScreen() {
         await api.updateListItem(userId, item.id, change);
       }
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "Modification impossible.", "error");
+      showToast(e instanceof Error ? e.message : t("Modification impossible."), "error");
       load();
     }
   }
@@ -106,7 +107,7 @@ export function ListScreen() {
       await api.clearChecked(userId);
       load();
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "Action impossible.", "error");
+      showToast(e instanceof Error ? e.message : t("Action impossible."), "error");
     }
   }
 
@@ -116,9 +117,9 @@ export function ListScreen() {
   return (
     <View style={styles.screen}>
       <Header
-        title="Ma liste"
-        subtitle={items ? `${todo.length} produit${todo.length > 1 ? "s" : ""} à acheter` : undefined}
-        right={<IconButton icon="scan" label="Scanner pour ajouter" tone="dark" onPress={() => push({ name: "scanner", mode: "list" })} />}
+        title={t("Ma liste")}
+        subtitle={items ? tn(todo.length, "{n} produit à acheter", "{n} produits à acheter") : undefined}
+        right={<IconButton icon="scan" label={t("Scanner pour ajouter")} tone="dark" onPress={() => push({ name: "scanner", mode: "list" })} />}
       />
       <ScrollView
         contentContainerStyle={styles.body}
@@ -130,10 +131,10 @@ export function ListScreen() {
           <TextInput
             value={query}
             onChangeText={onQuery}
-            placeholder="Ajouter un produit déjà scanné…"
+            placeholder={t("Ajouter un produit déjà scanné…")}
             placeholderTextColor={colors.muted}
             style={styles.searchInput}
-            accessibilityLabel="Rechercher un produit à ajouter"
+            accessibilityLabel={t("Rechercher un produit à ajouter")}
           />
         </View>
         {suggestions.length > 0 && (
@@ -151,7 +152,7 @@ export function ListScreen() {
           </View>
         )}
         {query.trim().length >= 2 && suggestions.length === 0 && (
-          <Text style={[type.tiny, { marginTop: space.xs }]}>Pas trouvé ? Scanne-le pour l'ajouter.</Text>
+          <Text style={[type.tiny, { marginTop: space.xs }]}>{t("Pas trouvé ? Scanne-le pour l'ajouter.")}</Text>
         )}
 
         {error && <View style={{ marginTop: space.lg }}><ErrorBox message={error} onRetry={load} /></View>}
@@ -160,9 +161,9 @@ export function ListScreen() {
         {items && items.length === 0 && (
           <EmptyState
             icon="cart-outline"
-            title="Ta liste est vide"
-            text="Scanne les produits de ton placard ou cherche-les ci-dessus. On calcule ensuite le magasin le moins cher pour l'ensemble."
-            action={<Button label="Scanner des produits" icon="scan" onPress={() => push({ name: "scanner", mode: "list" })} />}
+            title={t("Ta liste est vide")}
+            text={t("Scanne les produits de ton placard ou cherche-les ci-dessus. On calcule ensuite le magasin le moins cher pour l'ensemble.")}
+            action={<Button label={t("Scanner des produits")} icon="scan" onPress={() => push({ name: "scanner", mode: "list" })} />}
           />
         )}
 
@@ -177,16 +178,16 @@ export function ListScreen() {
         {/* Où faire ses courses */}
         {todo.length > 0 && (
           <>
-            <SectionTitle>Où faire tes courses</SectionTitle>
-            {basketLoading && !basket && <Loading text="Comparaison des magasins…" />}
+            <SectionTitle>{t("Où faire tes courses")}</SectionTitle>
+            {basketLoading && !basket && <Loading text={t("Comparaison des magasins…")} />}
             {basket && <BasketView basket={basket} />}
           </>
         )}
 
         {done.length > 0 && (
           <>
-            <SectionTitle right={<Button label="Retirer" variant="ghost" compact onPress={clearChecked} />}>
-              Dans le chariot
+            <SectionTitle right={<Button label={t("Retirer")} variant="ghost" compact onPress={clearChecked} />}>
+              {t("Dans le chariot")}
             </SectionTitle>
             <View style={styles.items}>
               {done.map((item) => (
@@ -233,11 +234,11 @@ function ItemRow({
       </Pressable>
       {!item.checked && (
         <View style={styles.stepper}>
-          <Pressable onPress={() => onChange({ quantity: item.quantity - 1 })} hitSlop={6} accessibilityLabel="Diminuer la quantité" style={styles.stepBtn}>
+          <Pressable onPress={() => onChange({ quantity: item.quantity - 1 })} hitSlop={6} accessibilityLabel={t("Diminuer la quantité")} style={styles.stepBtn}>
             <Ionicons name={item.quantity === 1 ? "trash-outline" : "remove"} size={16} color={colors.ink} />
           </Pressable>
           <Text style={styles.qty}>{item.quantity}</Text>
-          <Pressable onPress={() => onChange({ quantity: Math.min(99, item.quantity + 1) })} hitSlop={6} accessibilityLabel="Augmenter la quantité" style={styles.stepBtn}>
+          <Pressable onPress={() => onChange({ quantity: Math.min(99, item.quantity + 1) })} hitSlop={6} accessibilityLabel={t("Augmenter la quantité")} style={styles.stepBtn}>
             <Ionicons name="add" size={16} color={colors.ink} />
           </Pressable>
         </View>
@@ -249,10 +250,12 @@ function ItemRow({
 function BasketView({ basket }: { basket: BasketComparison }) {
   const { around } = useApp();
   const [best, ...others] = basket.stores;
+  // Totaux dans la monnaie de la zone (jamais deux monnaies additionnées)
+  const currency = basket.currency ?? "EUR";
   if (!best) {
     return (
       <Text style={type.small}>
-        Aucun prix connu {around} pour ces produits. Relève-les en magasin : ta prochaine liste en profitera.
+        {t("Aucun prix connu {around} pour ces produits. Relève-les en magasin : ta prochaine liste en profitera.", { around })}
       </Text>
     );
   }
@@ -260,7 +263,7 @@ function BasketView({ basket }: { basket: BasketComparison }) {
   return (
     <View style={{ gap: space.md }}>
       <View style={styles.bestStore}>
-        <Text style={styles.bestKicker}>Le panier le moins cher</Text>
+        <Text style={styles.bestKicker}>{t("Le panier le moins cher")}</Text>
         <Row style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
           <View style={{ flex: 1 }}>
             <Text style={styles.bestChain} numberOfLines={1}>{best.chain}</Text>
@@ -270,27 +273,31 @@ function BasketView({ basket }: { basket: BasketComparison }) {
             </Text>
           </View>
           <View style={{ alignItems: "flex-end" }}>
-            {estimated && <Text style={styles.bestMeta}>environ</Text>}
-            <PriceTag value={best.estimated_total} size="lg" tone="white" />
+            {estimated && <Text style={styles.bestMeta}>{t("environ")}</Text>}
+            <PriceTag value={best.estimated_total} currency={currency} size="lg" tone="white" />
           </View>
         </Row>
         <Text style={styles.bestMeta}>
-          Prix connus ici pour {best.covered} produit{best.covered > 1 ? "s" : ""} sur {basket.priced_items}
-          {estimated ? " ; les autres sont comptés au prix moyen du secteur." : "."}
+          {estimated
+            ? tn(best.covered, "Prix connu ici pour {n} produit sur {total} ; les autres sont comptés au prix moyen du secteur.",
+                "Prix connus ici pour {n} produits sur {total} ; les autres sont comptés au prix moyen du secteur.", { total: basket.priced_items })
+            : tn(best.covered, "Prix connu ici pour {n} produit sur {total}.", "Prix connus ici pour {n} produits sur {total}.",
+                { total: basket.priced_items })}
         </Text>
         {best.substituted && best.substituted.length > 0 && (
           <Text style={styles.bestMeta}>
-            Avec {best.substituted.length === 1 ? "un équivalent" : `${best.substituted.length} équivalents`} d'une autre
-            marque : {best.substituted.map((x) => x.with.brand || x.with.name).join(", ")}.
+            {tn(best.substituted.length, "Avec un équivalent d'une autre marque : {names}.", "Avec {n} équivalents d'une autre marque : {names}.", {
+              names: best.substituted.map((x) => x.with.brand || x.with.name).join(", "),
+            })}
           </Text>
         )}
         {basket.max_savings ? (
           <Text style={[styles.bestMeta, { color: "#8EE3BE", fontFamily: fonts.semibold }]}>
-            Jusqu'à {money(basket.max_savings)} d'économie par rapport au plus cher
+            {t("Jusqu'à {amount} d'économie par rapport au plus cher", { amount: money(basket.max_savings, currency) })}
           </Text>
         ) : null}
         <Button
-          label="Itinéraire"
+          label={t("Itinéraire")}
           icon="navigate"
           variant="secondary"
           compact
@@ -306,13 +313,13 @@ function BasketView({ basket }: { basket: BasketComparison }) {
               <View style={{ flex: 1 }}>
                 <Text style={type.bodyStrong} numberOfLines={1}>{s.chain}</Text>
                 <Text style={type.tiny}>
-                  {distance(s.distance_km)} · {s.covered}/{basket.priced_items} prix connus
-                  {s.substituted && s.substituted.length > 0 ? ` · ${s.substituted.length} équivalent${s.substituted.length > 1 ? "s" : ""}` : ""}
+                  {distance(s.distance_km)} · {t("{covered}/{total} prix connus", { covered: s.covered, total: basket.priced_items })}
+                  {s.substituted && s.substituted.length > 0 ? " · " + tn(s.substituted.length, "{n} équivalent", "{n} équivalents") : ""}
                 </Text>
               </View>
               <View style={{ alignItems: "flex-end" }}>
-                <PriceTag value={s.estimated_total} size="sm" />
-                <Text style={[type.tiny, { color: colors.bad }]}>{signedMoney(s.extra_vs_best)}</Text>
+                <PriceTag value={s.estimated_total} currency={currency} size="sm" />
+                <Text style={[type.tiny, { color: colors.bad }]}>{signedMoney(s.extra_vs_best, currency)}</Text>
               </View>
             </View>
           ))}
@@ -321,12 +328,12 @@ function BasketView({ basket }: { basket: BasketComparison }) {
 
       {basket.split && basket.split.store_count > 1 && basket.split.total < best.estimated_total - 0.5 && (
         <Text style={type.small}>
-          En passant dans {basket.split.store_count} magasins, tu paierais {money(basket.split.total)}.
+          {t("En passant dans {n} magasins, tu paierais {amount}.", { n: basket.split.store_count, amount: money(basket.split.total, currency) })}
         </Text>
       )}
       {basket.unpriced.length > 0 && (
         <Text style={type.small}>
-          Pas encore de prix {around} pour : {basket.unpriced.map((u) => u.name).join(", ")}. Relève-les en magasin !
+          {t("Pas encore de prix {around} pour : {names}. Relève-les en magasin !", { around, names: basket.unpriced.map((u) => u.name).join(", ") })}
         </Text>
       )}
     </View>

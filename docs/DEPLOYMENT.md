@@ -56,7 +56,7 @@ Open `https://<your-project>.vercel.app/health`:
 
 ```json
 {"status": "ok", "hosting": "vercel", "photos": "vercel_blob", "receipts": "ocrspace",
- "database": "ok", "postgis": "3.x", "schema": "ok", "version": "0.10.0"}
+ "database": "ok", "postgis": "3.x", "schema": "ok", "version": "0.11.0"}
 ```
 
 `/docs` (API reference) and `/dashboard` stay open; the dashboard asks for the access key once.
@@ -110,6 +110,19 @@ Do not put `EXPO_PUBLIC_API_KEY` in this project: everything in a web build is p
 - *Errors*: crashes and unexpected errors are sent to `POST /client-errors` (20 an hour per device, kept 30 days) and listed in `/dashboard` under *Erreurs de l'app*.
 
 Tests: `python e2e/webapp_test.py` runs the production build in Chrome with a fake camera, a mocked API and a mocked geocoder (about 90 checks, also run by CI). Each project only redeploys when its own folder changes (`ignoreCommand` in both `vercel.json` files).
+
+### Countries, currencies and languages
+
+Nothing to configure. Migration `0009` (applied by the build) adds each store's country and each price's currency:
+
+- every existing price is in euros (the app only ran in France, and Open Prices prices in other currencies used to be skipped);
+- stores already imported in Île-de-France are marked `FR`; the others get their country the next time their area is imported from OpenStreetMap (every 30 days, `OSM_AREA_REFRESH_DAYS`) or when Open Prices mentions them. Until then they count in euros, as before.
+
+New stores get the country they are in from OpenStreetMap boundaries, in the same Overpass request as the stores themselves, so a search near a border gives each store its own country. A price is recorded in its store's currency, and comparisons use the currency of the nearest store whose country is known.
+
+The app searches towns with Photon (photon.komoot.io, OpenStreetMap data, worldwide) and the IGN Géoplateforme (French postcodes), both called directly from the phone. It sends its language in `Accept-Language` (`fr` or `en`): API messages come back in that language, French without the header.
+
+The country → currency table comes from CLDR; to regenerate it after a currency change: `pip install babel`, then `python scripts/gen_currencies.py app/services/currency_data.py` in `backend/` (recent changes CLDR does not know yet go in `OVERRIDES`).
 
 ### Moving an existing home-server database (optional)
 

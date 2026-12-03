@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import OperationalError
 
 from app.core.config import settings
+from app.core.i18n import set_language, tr
 from app.routers import client_errors, deals, observations, products, receipts, stores, system, users
 from app.routers.system import API_VERSION
 from app.services.receipts import ocr
@@ -47,8 +48,15 @@ async def require_api_key(request: Request, call_next):
             return JSONResponse(
                 status_code=401,
                 content={"detail": {"code": "api_key_required",
-                                    "message": "Clé d'accès manquante ou invalide (Moi → Serveur → Clé d'accès)."}},
+                                    "message": tr("Clé d'accès manquante ou invalide (Moi → Serveur → Clé d'accès).")}},
             )
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def message_language(request: Request, call_next):
+    """Langue des messages (Accept-Language envoyé par l'app). Ajouté après : il enveloppe le contrôle de la clé."""
+    set_language(request.headers.get("accept-language"))
     return await call_next(request)
 
 
@@ -70,7 +78,7 @@ async def database_unavailable(request: Request, exc: OperationalError):
     return JSONResponse(
         status_code=503,
         content={"detail": {"code": "database_unavailable",
-                            "message": "La base de données ne répond pas. Réessaie dans quelques secondes."}},
+                            "message": tr("La base de données ne répond pas. Réessaie dans quelques secondes.")}},
     )
 
 
@@ -79,7 +87,7 @@ async def unexpected_error(request: Request, exc: Exception):
     print(f"[error] {request.method} {request.url.path} : {exc!r}")
     return JSONResponse(
         status_code=500,
-        content={"detail": {"code": "server_error", "message": "Erreur inattendue du serveur. Réessaie dans un moment."}},
+        content={"detail": {"code": "server_error", "message": tr("Erreur inattendue du serveur. Réessaie dans un moment.")}},
     )
 
 

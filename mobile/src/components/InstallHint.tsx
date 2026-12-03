@@ -7,6 +7,7 @@ import { canPromptInstall, onInstallPromptChange, promptInstall } from "../pwa";
 import { colors, radius, space, type } from "../theme";
 import { Button, IconButton } from "../ui";
 import { InstallSteps } from "./InstallSteps";
+import { t } from "../i18n";
 
 const DISMISSED = "pricer.installHintDismissed";
 
@@ -37,15 +38,15 @@ export function InstallHint() {
   return (
     <View style={styles.card}>
       <View style={styles.head}>
-        <Text style={[type.bodyStrong, { flex: 1 }]}>Installe Pricer sur ton écran d'accueil</Text>
-        <IconButton icon="close" label="Masquer" size={32} onPress={dismiss} />
+        <Text style={[type.bodyStrong, { flex: 1 }]}>{t("Installe Pricer sur ton écran d'accueil")}</Text>
+        <IconButton icon="close" label={t("Masquer")} size={32} onPress={dismiss} />
       </View>
-      <Text style={type.small}>Plein écran, une icône comme une vraie app, et un démarrage instantané même sans réseau.</Text>
+      <Text style={type.small}>{t("Plein écran, une icône comme une vraie app, et un démarrage instantané même sans réseau.")}</Text>
       {ios ? (
         <InstallSteps tone="light" />
       ) : (
         <Button
-          label="Installer l'app"
+          label={t("Installer l'app")}
           icon="download-outline"
           compact
           onPress={async () => {

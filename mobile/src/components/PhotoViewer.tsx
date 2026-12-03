@@ -6,6 +6,7 @@ import { imageUrl } from "../api";
 import { space } from "../theme";
 import { IconButton } from "../ui";
 import { AppModal } from "./AppModal";
+import { t } from "../i18n";
 
 /** Photo en grand, sur fond noir (étiquette d'un bon plan : on vérifie soi-même). */
 export function PhotoViewer({ uri, label, onClose }: { uri: string | null; label: string; onClose: () => void }) {
@@ -15,7 +16,7 @@ export function PhotoViewer({ uri, label, onClose }: { uri: string | null; label
       <View style={styles.screen}>
         {uri ? <Image source={{ uri: imageUrl(uri) }} style={styles.photo} resizeMode="contain" accessibilityLabel={label} /> : null}
         <View style={[styles.close, { top: insets.top + space.sm }]}>
-          <IconButton icon="close" label="Fermer la photo" tone="glass" onPress={onClose} />
+          <IconButton icon="close" label={t("Fermer la photo")} tone="glass" onPress={onClose} />
         </View>
       </View>
     </AppModal>

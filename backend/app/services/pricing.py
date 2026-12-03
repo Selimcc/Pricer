@@ -13,8 +13,9 @@ from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.i18n import tr
 from app.models import ObservationVote, PriceObservation, Product, Store
-from app.services.quantity import unit_price
+from app.services.quantity import unit_price, unit_price_label
 from app.services.scoring import confidence_for
 
 SOURCE_LABELS = {"community": "Communauté", "receipt": "Ticket de caisse", "open_prices": "Open Prices",
@@ -74,7 +75,7 @@ def observation_row(obs: PriceObservation, store: Store, product: Product, dista
         has_proof=bool(obs.proof_image_url), gps_verified=obs.gps_verified, flagged=obs.flagged,
     )
     price = float(obs.price)
-    per_unit, per_unit_label = unit_price(price, product.quantity_value, product.quantity_unit)
+    per_unit, unit = unit_price(price, product.quantity_value, product.quantity_unit)
     return {
         "observation_id": obs.id,
         "store_id": store.id,
@@ -84,9 +85,11 @@ def observation_row(obs: PriceObservation, store: Store, product: Product, dista
         "store_latitude": store.latitude,
         "store_longitude": store.longitude,
         "price": price,
+        "currency": obs.currency,
         "regular_price": float(obs.regular_price) if obs.regular_price is not None else None,
         "unit_price": per_unit,
-        "unit_price_label": per_unit_label,
+        "unit_price_unit": unit,
+        "unit_price_label": unit_price_label(unit, obs.currency),
         "is_promotion": obs.is_promotion,
         "promotion_type": obs.promotion_type,
         "promotion_label": obs.promotion_label,
@@ -112,8 +115,10 @@ def current_prices(
     stores: list[tuple[Store, float]],
     user_id: str | None = None,
     max_age_days: int | None = None,
+    currency: str | None = None,
 ) -> dict[tuple[int, int], dict]:
-    """Prix actuel pour chaque couple (produit, magasin) -> ligne enrichie."""
+    """Prix actuel pour chaque couple (produit, magasin) -> ligne enrichie, dans une seule monnaie
+    quand elle est donnée (une comparaison ne mélange jamais deux monnaies)."""
     if not products or not stores:
         return {}
     product_by_id = {p.id: p for p in products}
@@ -128,6 +133,7 @@ def current_prices(
             PriceObservation.observed_at >= since,
             visible(),
             shelf_price(),
+            *([PriceObservation.currency == currency] if currency else []),
         )
         .order_by(PriceObservation.observed_at.desc(), PriceObservation.id.desc())
     ).all()
@@ -154,7 +160,7 @@ def current_prices(
     return result
 
 
-def price_stats(db: Session, product: Product, days: int = 90) -> dict | None:
+def price_stats(db: Session, product: Product, days: int = 90, currency: str | None = None) -> dict | None:
     since = datetime.now(timezone.utc) - timedelta(days=days)
     prices = [float(p) for p in db.scalars(
         select(PriceObservation.price).where(
@@ -163,6 +169,7 @@ def price_stats(db: Session, product: Product, days: int = 90) -> dict | None:
             PriceObservation.flagged.is_(False),
             visible(),
             shelf_price(),
+            *([PriceObservation.currency == currency] if currency else []),
         )
     ).all()]
     if not prices:
@@ -183,16 +190,17 @@ def deal_for(best_price: float | None, stats: dict | None) -> dict | None:
     gap = (stats["median"] - best_price) / stats["median"]
     if gap < 0.08:
         return None
-    return {"percent": round(gap * 100), "label": f"{round(gap * 100)} % sous le prix habituel"}
+    return {"percent": round(gap * 100), "label": tr("{n} % sous le prix habituel", n=round(gap * 100))}
 
 
-def recent_median(db: Session, product_id: int, days: int = 90) -> tuple[float | None, int]:
+def recent_median(db: Session, product_id: int, currency: str, days: int = 90) -> tuple[float | None, int]:
     since = datetime.now(timezone.utc) - timedelta(days=days)
     prices = [float(p) for p in db.scalars(
         select(PriceObservation.price).where(
             PriceObservation.product_id == product_id,
             PriceObservation.observed_at >= since,
             PriceObservation.flagged.is_(False),
+            PriceObservation.currency == currency,
             visible(),
             shelf_price(),
         )

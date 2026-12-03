@@ -77,7 +77,7 @@ class Settings(BaseSettings):
     enable_openfoodfacts: bool = True
     enable_open_prices: bool = True
     enable_osm_import: bool = True
-    http_user_agent: str = "Pricer/0.10 (github.com/Selimcc/Pricer)"
+    http_user_agent: str = "Pricer/0.11 (github.com/Selimcc/Pricer)"
     # Serveurs Overpass (magasins OpenStreetMap), essayés dans l'ordre ; vide = choix automatique.
     overpass_urls: str = Field("", validation_alias=AliasChoices("OVERPASS_URLS", "OVERPASS_URL"))
     open_prices_url: str = "https://prices.openfoodfacts.org/api/v1"

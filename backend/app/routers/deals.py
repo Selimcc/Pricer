@@ -120,6 +120,7 @@ def nearby_deals(
             "store_longitude": store.longitude,
             "distance_km": distance,
             "price": price,
+            "currency": obs.currency,
             "regular_price": regular,
             "discount_percent": discount_percent(price, regular),
             "observed_at": obs.observed_at,

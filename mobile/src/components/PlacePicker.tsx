@@ -4,17 +4,18 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, T
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { searchPlaces, type Place } from "../geo";
+import { t } from "../i18n";
 import { useApp } from "../state";
 import { colors, fonts, radius, space, type } from "../theme";
 import { IconButton } from "../ui";
 import { AppModal } from "./AppModal";
 
 /**
- * Où chercher les prix : la position du téléphone, ou une ville (nom ou code postal).
- * Utile quand la localisation est refusée, ou pour préparer ses courses ailleurs.
+ * Où chercher les prix : la position du téléphone, ou une ville du monde entier (nom, ou code
+ * postal en France). Utile quand la localisation est refusée, ou pour préparer ses courses ailleurs.
  */
 export function PlacePicker({ visible, onClose }: { visible: boolean; onClose: () => void }) {
-  const { choosePlace, switchToGps, locationMode, placeLabel, showToast } = useApp();
+  const { choosePlace, switchToGps, locationMode, placeLabel, showToast, coords } = useApp();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Place[]>([]);
@@ -46,10 +47,10 @@ export function PlacePicker({ visible, onClose }: { visible: boolean; onClose: (
     setSearching(true);
     timer.current = setTimeout(async () => {
       try {
-        const found = await searchPlaces(q);
+        const found = await searchPlaces(q, locationMode === "denied" ? null : coords);
         if (latest.current === q) setResults(found);
       } catch {
-        if (latest.current === q) setProblem("Recherche impossible pour l'instant. Vérifie ta connexion.");
+        if (latest.current === q) setProblem(t("Recherche impossible pour l'instant. Vérifie ta connexion."));
       } finally {
         if (latest.current === q) setSearching(false);
       }
@@ -65,12 +66,12 @@ export function PlacePicker({ visible, onClose }: { visible: boolean; onClose: (
       onClose();
       return;
     }
-    setProblem("Localisation refusée. Autorise-la dans les réglages de ton téléphone (ou du navigateur), ou choisis une ville ci-dessous.");
+    setProblem(t("Localisation refusée. Autorise-la dans les réglages de ton téléphone (ou du navigateur), ou choisis une ville ci-dessous."));
   }
 
   function pick(place: Place) {
     choosePlace(place);
-    showToast(`Prix autour de ${place.label}.`, "success");
+    showToast(t("Prix autour de {place}.", { place: place.label }), "success");
     onClose();
   }
 
@@ -78,10 +79,10 @@ export function PlacePicker({ visible, onClose }: { visible: boolean; onClose: (
     <AppModal visible={visible} onClose={onClose}>
       <View style={[styles.head, { paddingTop: (Platform.OS === "android" ? insets.top : 0) + space.lg }]}>
         <View style={{ flex: 1 }}>
-          <Text style={type.heading}>Où fais-tu tes courses ?</Text>
-          {placeLabel ? <Text style={type.small}>Actuellement : {placeLabel}</Text> : null}
+          <Text style={type.heading}>{t("Où fais-tu tes courses ?")}</Text>
+          {placeLabel ? <Text style={type.small}>{t("Actuellement : {place}", { place: placeLabel })}</Text> : null}
         </View>
-        <IconButton icon="close" label="Fermer" onPress={onClose} />
+        <IconButton icon="close" label={t("Fermer")} onPress={onClose} />
       </View>
 
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
@@ -90,24 +91,24 @@ export function PlacePicker({ visible, onClose }: { visible: boolean; onClose: (
             {locating ? <ActivityIndicator color={colors.ink} /> : <Ionicons name="navigate" size={20} color={colors.ink} />}
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={type.bodyStrong}>Utiliser ma position</Text>
-            <Text style={type.tiny}>{locationMode === "gps" ? "Déjà active" : "Les magasins les plus proches de toi"}</Text>
+            <Text style={type.bodyStrong}>{t("Utiliser ma position")}</Text>
+            <Text style={type.tiny}>{locationMode === "gps" ? t("Déjà active") : t("Les magasins les plus proches de toi")}</Text>
           </View>
           {locationMode === "gps" && <Ionicons name="checkmark-circle" size={22} color={colors.good} />}
         </Pressable>
 
-        <Text style={styles.label}>Ou choisis une ville</Text>
+        <Text style={styles.label}>{t("Ou choisis une ville")}</Text>
         <View style={styles.search}>
           <Ionicons name="search" size={18} color={colors.muted} />
           <TextInput
             value={query}
             onChangeText={search}
-            placeholder="Ville ou code postal"
+            placeholder={t("Ville ou code postal")}
             placeholderTextColor={colors.muted}
             autoCorrect={false}
             returnKeyType="search"
             style={styles.searchInput}
-            accessibilityLabel="Ville ou code postal"
+            accessibilityLabel={t("Ville ou code postal")}
           />
           {searching && <ActivityIndicator color={colors.muted} />}
         </View>
@@ -122,7 +123,7 @@ export function PlacePicker({ visible, onClose }: { visible: boolean; onClose: (
                 onPress={() => pick(p)}
                 style={({ pressed }) => [styles.result, pressed && { backgroundColor: colors.navySoft }]}
                 accessibilityRole="button"
-                accessibilityLabel={`${p.label} ${p.postcode ?? ""}`}
+                accessibilityLabel={[p.label, p.postcode, p.context].filter(Boolean).join(", ")}
               >
                 <Ionicons name="location-outline" size={20} color={colors.inkSoft} />
                 <View style={{ flex: 1 }}>
@@ -135,11 +136,14 @@ export function PlacePicker({ visible, onClose }: { visible: boolean; onClose: (
             ))}
           </View>
         ) : query.trim().length >= 2 && !searching && !problem ? (
-          <Text style={[type.small, { marginTop: space.md }]}>Aucune ville trouvée. Essaie avec le code postal.</Text>
+          <Text style={[type.small, { marginTop: space.md }]}>{t("Aucune ville trouvée. Vérifie l'orthographe, ou essaie le nom d'une ville voisine.")}</Text>
         ) : null}
 
         <Text style={[type.tiny, { marginTop: space.xl }]}>
-          Ta position n'est jamais enregistrée sur le serveur. La ville choisie reste sur ton téléphone.
+          {t("Ta position n'est jamais enregistrée sur le serveur. La ville choisie reste sur ton téléphone.")}
+        </Text>
+        <Text style={[type.tiny, { marginTop: space.sm }]}>
+          {t("Villes : © contributeurs OpenStreetMap (Photon) et IGN.")}
         </Text>
       </ScrollView>
     </AppModal>

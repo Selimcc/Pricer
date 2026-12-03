@@ -14,7 +14,8 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { imageUrl } from "./api";
-import { priceParts } from "./format";
+import { money, priceParts } from "./format";
+import { msg, t } from "./i18n";
 import { colors, fonts, radius, space, type } from "./theme";
 import type { ConfidenceLevel } from "./types";
 
@@ -33,31 +34,40 @@ const TAG_SIZES = {
 
 export function PriceTag({
   value,
+  currency,
   size = "md",
   tone = "ink",
   struck,
   style,
 }: {
   value: number;
+  /** Monnaie du prix (EUR par défaut) : « 4,19 € », « 5.90 CHF », « 698 ¥ » */
+  currency?: string | null;
   size?: keyof typeof TAG_SIZES;
   tone?: "ink" | "white" | "promo" | "muted";
   struck?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   const s = TAG_SIZES[size];
-  const { euros, cents } = priceParts(value);
+  const code = currency || "EUR";
+  const { units, decimal, cents, symbol } = priceParts(value, code);
   const color =
     tone === "white" ? colors.white : tone === "promo" ? colors.promoInk : tone === "muted" ? colors.muted : colors.ink;
+  // Symbole long (CHF, R$) : un peu plus petit pour tenir sous les centimes
+  const symbolSize = symbol.length > 2 ? s.euro * 0.8 : s.euro;
   return (
-    <View style={[styles.tagRow, style]} accessible accessibilityLabel={`${euros} euros ${cents}`}>
+    <View style={[styles.tagRow, style]} accessible accessibilityLabel={money(value, code)}>
       <Text style={[styles.tagEuros, { fontSize: s.euros, lineHeight: s.euros * 1.02, color }, struck && styles.struck]}>
-        {euros}
+        {units}
       </Text>
       <View style={{ marginTop: s.euros * 0.1, marginLeft: 1 }}>
-        <Text style={[styles.tagCents, { fontSize: s.cents, lineHeight: s.cents * 1.05, color }, struck && styles.struck]}>
-          ,{cents}
-        </Text>
-        <Text style={[styles.tagEuro, { fontSize: s.euro, lineHeight: s.euro * 1.1, color }]}>€</Text>
+        {cents ? (
+          <Text style={[styles.tagCents, { fontSize: s.cents, lineHeight: s.cents * 1.05, color }, struck && styles.struck]}>
+            {decimal}
+            {cents}
+          </Text>
+        ) : null}
+        <Text style={[styles.tagEuro, { fontSize: symbolSize, lineHeight: symbolSize * 1.1, color }]}>{symbol}</Text>
       </View>
     </View>
   );
@@ -192,15 +202,16 @@ export function Chip({
 /* ------------------------------------------------------------------ */
 
 const CONFIDENCE = {
-  high: { label: "Fiable", bars: 3, color: colors.good },
-  medium: { label: "Plutôt fiable", bars: 2, color: colors.inkSoft },
-  low: { label: "À vérifier", bars: 1, color: colors.bad },
+  high: { label: msg("Fiable"), bars: 3, color: colors.good },
+  medium: { label: msg("Plutôt fiable"), bars: 2, color: colors.inkSoft },
+  low: { label: msg("À vérifier"), bars: 1, color: colors.bad },
 };
 
 export function Confidence({ level, showLabel = true }: { level: ConfidenceLevel; showLabel?: boolean }) {
   const c = CONFIDENCE[level];
+  const label = t(c.label);
   return (
-    <View style={styles.confRow} accessibilityLabel={`Fiabilité : ${c.label}`}>
+    <View style={styles.confRow} accessibilityLabel={t("Fiabilité : {label}", { label })}>
       <View style={styles.confBars}>
         {[0, 1, 2].map((i) => (
           <View
@@ -209,7 +220,7 @@ export function Confidence({ level, showLabel = true }: { level: ConfidenceLevel
           />
         ))}
       </View>
-      {showLabel && <Text style={[type.tiny, { color: c.color }]}>{c.label}</Text>}
+      {showLabel && <Text style={[type.tiny, { color: c.color }]}>{label}</Text>}
     </View>
   );
 }
@@ -218,9 +229,10 @@ const NUTRI = { a: "#038141", b: "#85BB2F", c: "#E5B300", d: "#EE8100", e: "#E63
 
 export function Nutriscore({ grade }: { grade?: string | null }) {
   if (!grade || !NUTRI[grade]) return null;
+  const label = `Nutri-Score ${grade.toUpperCase()}`; // i18n-ignore (nom de marque)
   return (
-    <View style={[styles.nutri, { backgroundColor: NUTRI[grade] }]} accessibilityLabel={`Nutri-Score ${grade}`}>
-      <Text style={styles.nutriText}>Nutri-Score {grade.toUpperCase()}</Text>
+    <View style={[styles.nutri, { backgroundColor: NUTRI[grade] }]} accessibilityLabel={label}>
+      <Text style={styles.nutriText}>{label}</Text>
     </View>
   );
 }
@@ -274,7 +286,7 @@ export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () =
       <Ionicons name="alert-circle" size={20} color={colors.bad} />
       <View style={{ flex: 1, gap: space.sm }}>
         <Text style={[type.small, { color: colors.bad }]}>{message}</Text>
-        {onRetry && <Button label="Réessayer" onPress={onRetry} variant="secondary" compact style={{ alignSelf: "flex-start" }} />}
+        {onRetry && <Button label={t("Réessayer")} onPress={onRetry} variant="secondary" compact style={{ alignSelf: "flex-start" }} />}
       </View>
     </View>
   );
@@ -294,7 +306,7 @@ export function Header({
   const insets = useSafeAreaInsets();
   return (
     <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-      {onBack && <IconButton icon="chevron-back" label="Retour" onPress={onBack} />}
+      {onBack && <IconButton icon="chevron-back" label={t("Retour")} onPress={onBack} />}
       <View style={{ flex: 1 }}>
         <Text style={type.title} numberOfLines={1}>
           {title}

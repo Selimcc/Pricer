@@ -6,6 +6,7 @@ import { reportError } from "../errors";
 import { isWeb } from "../platform";
 import { colors, radius, space, type } from "../theme";
 import { Button } from "../ui";
+import { t } from "../i18n";
 
 type Props = {
   children: React.ReactNode;
@@ -37,16 +38,16 @@ export class ErrorBoundary extends React.Component<Props, { failed: boolean }> {
           <View style={styles.icon}>
             <Ionicons name="bandage-outline" size={28} color={colors.ink} />
           </View>
-          <Text style={[type.heading, { textAlign: "center" }]}>Cet écran a planté</Text>
+          <Text style={[type.heading, { textAlign: "center" }]}>{t("Cet écran a planté")}</Text>
           <Text style={[type.small, { textAlign: "center" }]}>
-            Le rapport d'erreur est parti automatiquement. Tu peux réessayer, ou revenir en arrière.
+            {t("Le rapport d'erreur est parti automatiquement. Tu peux réessayer, ou revenir en arrière.")}
           </Text>
           <View style={styles.actions}>
-            <Button label="Réessayer" icon="refresh" onPress={() => this.setState({ failed: false })} />
+            <Button label={t("Réessayer")} icon="refresh" onPress={() => this.setState({ failed: false })} />
             {onBack ? (
-              <Button label="Revenir en arrière" variant="secondary" onPress={onBack} />
+              <Button label={t("Revenir en arrière")} variant="secondary" onPress={onBack} />
             ) : isWeb ? (
-              <Button label="Recharger l'app" variant="secondary" onPress={() => window.location.reload()} />
+              <Button label={t("Recharger l'app")} variant="secondary" onPress={() => window.location.reload()} />
             ) : null}
           </View>
         </View>

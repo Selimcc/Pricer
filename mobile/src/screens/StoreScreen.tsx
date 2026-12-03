@@ -4,7 +4,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { api } from "../api";
 import { DealCard, useDealVotes } from "../components/DealCard";
 import { PhotoViewer } from "../components/PhotoViewer";
-import { distance } from "../format";
+import { distance, promotionName } from "../format";
+import { t } from "../i18n";
+import { freshnessLabel } from "../labels";
 import { openDirections } from "../maps";
 import { useApp } from "../state";
 import { colors, radius, space, type } from "../theme";
@@ -25,7 +27,7 @@ export function StoreScreen({ id }: { id: number }) {
     try {
       setData(await api.store(id, coords));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Magasin indisponible.");
+      setError(e instanceof Error ? e.message : t("Magasin indisponible."));
     }
   }, [id, coords, userId]);
 
@@ -36,7 +38,7 @@ export function StoreScreen({ id }: { id: number }) {
   const store = data?.store;
   return (
     <View style={styles.screen}>
-      <Header title={store?.chain ?? "Magasin"} subtitle={store ? distance(store.distance_km) : undefined} onBack={pop} />
+      <Header title={store?.chain ?? t("Magasin")} subtitle={store ? distance(store.distance_km) : undefined} onBack={pop} />
       <ScrollView contentContainerStyle={styles.body}>
         {error && <ErrorBox message={error} onRetry={load} />}
         {!data && !error && <Loading />}
@@ -46,10 +48,10 @@ export function StoreScreen({ id }: { id: number }) {
               <Text style={type.bodyStrong}>{store.name}</Text>
               <Text style={type.small}>
                 {[store.address, [store.postcode, store.city].filter(Boolean).join(" ")].filter(Boolean).join(", ") ||
-                  "Adresse non renseignée sur OpenStreetMap"}
+                  t("Adresse non renseignée sur OpenStreetMap")}
               </Text>
               <Button
-                label="Itinéraire"
+                label={t("Itinéraire")}
                 icon="navigate"
                 compact
                 style={{ alignSelf: "flex-start", marginTop: space.sm }}
@@ -59,7 +61,7 @@ export function StoreScreen({ id }: { id: number }) {
 
             {deals && deals.length > 0 && (
               <>
-                <SectionTitle>Anti-gaspi ici</SectionTitle>
+                <SectionTitle>{t("Anti-gaspi ici")}</SectionTitle>
                 <View style={{ gap: space.md }}>
                   {deals.map((deal) => (
                     <DealCard
@@ -75,13 +77,13 @@ export function StoreScreen({ id }: { id: number }) {
               </>
             )}
 
-            <SectionTitle>Derniers prix relevés</SectionTitle>
+            <SectionTitle>{t("Derniers prix relevés")}</SectionTitle>
             {data.prices.length === 0 ? (
               <EmptyState
                 icon="pricetags-outline"
-                title="Pas encore de prix ici"
-                text="Tu passes dans ce magasin ? Scanne un produit et relève son prix : tu seras le premier."
-                action={<Button label="Scanner un produit" icon="scan" onPress={() => push({ name: "scanner", mode: "lookup" })} />}
+                title={t("Pas encore de prix ici")}
+                text={t("Tu passes dans ce magasin ? Scanne un produit et relève son prix : tu seras le premier.")}
+                action={<Button label={t("Scanner un produit")} icon="scan" onPress={() => push({ name: "scanner", mode: "lookup" })} />}
               />
             ) : (
               <View style={styles.list}>
@@ -91,12 +93,12 @@ export function StoreScreen({ id }: { id: number }) {
                     <View style={{ flex: 1, gap: 3 }}>
                       <Text style={type.bodyStrong} numberOfLines={1}>{p.product.name}</Text>
                       <Row style={{ gap: space.sm }}>
-                        <Text style={type.tiny}>{p.freshness_label}</Text>
+                        <Text style={type.tiny}>{freshnessLabel(p.observed_at)}</Text>
                         <Confidence level={p.confidence_level} showLabel={false} />
-                        {p.is_promotion && <PromoSticker label="Promo" small />}
+                        {p.is_promotion && <PromoSticker label={promotionName(p.promotion_type, p.promotion_label)} small />}
                       </Row>
                     </View>
-                    <PriceTag value={p.price} size="md" />
+                    <PriceTag value={p.price} currency={p.currency} size="md" />
                   </Pressable>
                 ))}
               </View>
@@ -104,7 +106,7 @@ export function StoreScreen({ id }: { id: number }) {
           </>
         )}
       </ScrollView>
-      <PhotoViewer uri={photo} label="Photo de l'étiquette" onClose={() => setPhoto(null)} />
+      <PhotoViewer uri={photo} label={t("Photo de l'étiquette")} onClose={() => setPhoto(null)} />
     </View>
   );
 }

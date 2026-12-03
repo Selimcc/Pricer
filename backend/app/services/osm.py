@@ -5,17 +5,19 @@ d'un point, on récupère les supermarchés de la zone et on les garde en
 base. Les recherches suivantes dans la même zone ne rappellent pas Overpass.
 Données © contributeurs OpenStreetMap, licence ODbL.
 """
+import math
 import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models import OsmImportArea, Store
+from app.services import currencies
 from app.services.scoring import haversine_km
 
 SHOP_TYPES = ("supermarket", "convenience", "wholesale")
@@ -27,19 +29,80 @@ _SERVER_PENALTY_S = 600
 _server_failed_at: dict[str, float] = {}
 
 
+def _circle(latitude: float, longitude: float, radius_km: float) -> list[tuple[float, float]]:
+    """Centre et 16 points du cercle de recherche (8 au bord, 8 à mi-rayon)."""
+    points = [(latitude, longitude)]
+    for fraction in (1.0, 0.5):
+        for bearing in range(0, 360, 45):
+            rad = math.radians(bearing)
+            d = radius_km * fraction
+            points.append((latitude + d / 111.32 * math.cos(rad),
+                           longitude + d / (111.32 * max(math.cos(math.radians(latitude)), 0.01)) * math.sin(rad)))
+    return points
+
+
+def _countries_query(latitude: float, longitude: float, radius_km: float) -> str:
+    """Pays de chacun des magasins de l'ensemble .shops.
+
+    Les pays présents sont ceux des points du cercle de recherche ; Overpass renvoie ensuite chaque
+    pays suivi des magasins qui sont dedans. Près d'une frontière (Genève, Bâle…), chaque magasin a
+    donc son propre pays, et sa monnaie.
+    """
+    zones = "".join(f"is_in({lat:.5f},{lon:.5f});" for lat, lon in _circle(latitude, longitude, radius_km))
+    return (
+        f"({zones})->.zones;"
+        'area.zones["ISO3166-1"]->.countries;'
+        "foreach.countries->.c(.c out tags;nwr.shops(area.c);out ids;);"
+    )
+
+
 def _overpass_query(latitude: float, longitude: float, radius_km: float) -> str:
     shops = "|".join(SHOP_TYPES)
     r = int(radius_km * 1000)
     return (
-        "[out:json][timeout:20];"
-        f'nwr["shop"~"^({shops})$"](around:{r},{latitude},{longitude});'
-        "out center tags;"
+        "[out:json][timeout:25];"
+        f'nwr["shop"~"^({shops})$"](around:{r},{latitude},{longitude})->.shops;'
+        ".shops out center tags;"
+        + _countries_query(latitude, longitude, radius_km)
     )
 
 
+def _int(value, default: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def shop_countries(payload: dict) -> dict[tuple[str, int], str]:
+    """Pays de chaque magasin (type, id) d'après la réponse d'Overpass.
+
+    Après les magasins viennent les pays, chacun suivi des magasins qu'il contient. Un magasin
+    dans deux zones (un pays et l'un de ses territoires, comme la Polynésie française) prend la
+    plus précise, celle du niveau administratif le plus élevé.
+    """
+    best: dict[tuple[str, int], tuple[int, str]] = {}
+    current: tuple[int, str] | None = None
+    seen_area = False
+    for el in payload.get("elements", []):
+        if el.get("type") == "area":
+            seen_area = True
+            tags = el.get("tags") or {}
+            code = currencies.valid_country(tags.get("ISO3166-1:alpha2") or tags.get("ISO3166-1"))
+            current = (_int(tags.get("admin_level"), 2), code) if code else None
+        elif seen_area and current and "id" in el:
+            key = (el.get("type"), int(el["id"]))
+            if key not in best or current[0] > best[key][0]:
+                best[key] = current
+    return {key: code for key, (_, code) in best.items()}
+
+
 def parse_overpass(payload: dict) -> list[dict]:
+    countries = shop_countries(payload)
     stores = []
     for el in payload.get("elements", []):
+        if el.get("type") == "area":
+            break  # la suite : les pays des magasins
         tags = el.get("tags") or {}
         lat = el.get("lat") or (el.get("center") or {}).get("lat")
         lon = el.get("lon") or (el.get("center") or {}).get("lon")
@@ -59,6 +122,8 @@ def parse_overpass(payload: dict) -> list[dict]:
             "longitude": float(lon),
             "shop_type": tags.get("shop"),
             "source": "osm",
+            "country": (countries.get((el.get("type"), int(el["id"])))
+                        or currencies.valid_country(tags.get("addr:country"))),
         })
     return stores
 
@@ -80,6 +145,7 @@ def upsert_osm_stores(db: Session, stores: list[dict]) -> int:
             "latitude": stmt.excluded.latitude,
             "longitude": stmt.excluded.longitude,
             "shop_type": stmt.excluded.shop_type,
+            "country": func.coalesce(stmt.excluded.country, Store.country),
         },
     )
     db.execute(stmt)
@@ -89,6 +155,8 @@ def upsert_osm_stores(db: Session, stores: list[dict]) -> int:
 def get_or_create_osm_store(db: Session, data: dict) -> Store:
     store = db.scalar(select(Store).where(Store.osm_type == data["osm_type"], Store.osm_id == data["osm_id"]))
     if store:
+        if store.country is None and data.get("country"):
+            store.country = data["country"]  # magasin importé avant la 0.11
         return store
     upsert_osm_stores(db, [data])
     return db.scalar(select(Store).where(Store.osm_type == data["osm_type"], Store.osm_id == data["osm_id"]))
