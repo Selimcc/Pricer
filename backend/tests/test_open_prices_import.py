@@ -3,7 +3,7 @@ import gzip
 import json
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from app.jobs import open_prices_import as opi
 from app.jobs import worker
@@ -44,6 +44,33 @@ def test_import_flat_and_nested_items_in_area(db, factory):
 
     # Relancer l'import ne crée pas de doublon
     assert opi.import_items(db, [FLAT_ITEM, paris], IDF, date(2000, 1, 1))["imported"] == 0
+
+
+def _ean13(base: str) -> str:
+    digits = [int(c) for c in base]
+    check = (10 - sum(d * (3 if i % 2 else 1) for i, d in enumerate(digits)) % 10) % 10
+    return base + str(check)
+
+
+def test_import_resolves_products_and_stores_in_batches(db):
+    """Quelques requêtes pour tout le lot, pas une par code-barres : chaque aller-retour vers Neon
+    coûte ~0,1 s depuis GitHub Actions (l'import de nuit prenait plus d'une heure)."""
+    items = [{**FLAT_ITEM, "id": 910000 + i, "product_code": _ean13(f"376000{i % 300:06d}"),
+              "product_name": f"Produit test {i % 300}", "location_osm_id": 5000 + i % 20,
+              "location_osm_lon": 2.20 + (i % 20) / 1000}
+             for i in range(600)]
+    statements = []
+    listener = lambda *args: statements.append(args[2])  # noqa: E731
+    event.listen(db.get_bind(), "before_cursor_execute", listener)
+    try:
+        stats = opi.import_items(db, items, IDF, date(2000, 1, 1))
+    finally:
+        event.remove(db.get_bind(), "before_cursor_execute", listener)
+    assert stats["in_area"] == 600 and stats["imported"] == 600
+    assert stats["new_products"] == 300 and stats["stores"] == 20
+    assert len(statements) < 25, len(statements)
+    # Relancé : rien de nouveau, toujours en quelques requêtes
+    assert opi.import_items(db, items, IDF, date(2000, 1, 1))["imported"] == 0
 
 
 # Format réel de prices.jsonl.gz (octobre 2026) : magasin et preuve par identifiant seulement
