@@ -14,12 +14,8 @@ on:
       task:
         description: "Que faire ?"
         type: choice
-        options: [import, migrate, export]
+        options: [import, migrate, coverage]
         default: import
-      pubkey:
-        description: "export : clé publique RSA (PEM en base64) qui chiffre le résultat"
-        type: string
-        default: ""
 
 concurrency:
   group: database
@@ -63,30 +59,11 @@ jobs:
         run: python -m app.migrate
 
       - name: Import Open Prices et fiches produits
-        if: steps.secret.outputs.ok == 'true' && github.event.inputs.task != 'migrate' && github.event.inputs.task != 'export'
+        if: steps.secret.outputs.ok == 'true' && github.event.inputs.task != 'migrate' && github.event.inputs.task != 'coverage'
         env:
           DATA_DIR: ${{ runner.temp }}/pricer-data
         run: python -m app.jobs.worker --once
 
-      - name: Export chiffré pour diagnostic
-        if: steps.secret.outputs.ok == 'true' && github.event.inputs.task == 'export'
-        env:
-          PUBKEY_B64: ${{ github.event.inputs.pubkey }}
-        run: |
-          out="$RUNNER_TEMP/export"
-          mkdir -p "$out"
-          python -m app.jobs.export_coverage "$RUNNER_TEMP/export.json.gz"
-          echo "$PUBKEY_B64" | base64 -d > "$RUNNER_TEMP/pub.pem"
-          openssl rand -hex 32 > "$RUNNER_TEMP/key"
-          openssl enc -aes-256-cbc -pbkdf2 -salt -in "$RUNNER_TEMP/export.json.gz" -out "$out/export.enc" -pass "file:$RUNNER_TEMP/key"
-          openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/pub.pem" -pkeyopt rsa_padding_mode:oaep -in "$RUNNER_TEMP/key" -out "$out/key.enc"
-          rm -f "$RUNNER_TEMP/key" "$RUNNER_TEMP/export.json.gz"
-          # Chiffré : lisible seulement avec la clé privée de celui qui a lancé l'export
-          echo "-----KEY-----"; base64 -w 76 "$out/key.enc"; echo "-----DATA-----"; base64 -w 76 "$out/export.enc"; echo "-----END-----"
-
-      - uses: actions/upload-artifact@v4
-        if: steps.secret.outputs.ok == 'true' && github.event.inputs.task == 'export'
-        with:
-          name: export
-          path: ${{ runner.temp }}/export/
-          retention-days: 1
+      - name: Couverture des prix autour d'un point (statistiques)
+        if: steps.secret.outputs.ok == 'true' && github.event.inputs.task == 'coverage'
+        run: python -m app.jobs.coverage --lat 48.9470 --lon 2.1450
