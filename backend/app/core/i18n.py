@@ -125,4 +125,13 @@ EN: dict[str, str] = {
         "No line is linked to a product: nothing to publish yet.",
     "{n} prix inhabituel sera vérifié par la communauté.": "{n} unusual price will be checked by the community.",
     "{n} prix inhabituels seront vérifiés par la communauté.": "{n} unusual prices will be checked by the community.",
+    # Prix relevés sur les sites des enseignes (tâche des courses)
+    "Prix {site}": "{site} price",
+    "Prix en ligne": "Online price",
+    "Aucune ligne (« lines ») dans l'envoi.": "No lines (\"lines\") in the payload.",
+    "Trop de lignes : {n} pour {max} au maximum.": "Too many lines: {n} for {max} at most.",
+    "« zone » doit contenir latitude et longitude.": "\"zone\" must contain latitude and longitude.",
+    "enseigne ou prix invalide": "invalid retailer or price",
+    "code-barres absent ou invalide": "missing or invalid barcode",
+    "aucun magasin de l'enseigne à moins de {km} km": "no store of this chain within {km} km",
 }

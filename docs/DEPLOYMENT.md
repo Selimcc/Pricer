@@ -56,7 +56,7 @@ Open `https://<your-project>.vercel.app/health`:
 
 ```json
 {"status": "ok", "hosting": "vercel", "photos": "vercel_blob", "receipts": "ocrspace",
- "database": "ok", "postgis": "3.x", "schema": "ok", "version": "0.11.0"}
+ "database": "ok", "postgis": "3.x", "schema": "ok", "version": "0.12.0"}
 ```
 
 `/docs` (API reference) and `/dashboard` stay open; the dashboard asks for the access key once.
@@ -263,6 +263,7 @@ All settings are environment variables (Vercel: Settings → Environment Variabl
 | `IMPORT_BBOX` | Île-de-France | Area of the nightly Open Prices import (`lat_min,lon_min,lat_max,lon_max`). |
 | `OVERPASS_URLS` | auto | OpenStreetMap store servers, tried in order (comma-separated). Auto: the dresel.systems and private.coffee mirrors (both in the EU) on Vercel, a server that just failed being tried last for 10 minutes (overpass-api.de blocks part of AWS), overpass-api.de first at home. |
 | `PRICE_MAX_AGE_DAYS` | `120` | Oldest price shown as current. |
+| `SHOW_ONLINE_PRICES` | `true` | Show the prices read on retailers' websites by the weekly shopping task (`/import` page of the web app), labelled with the website ("carrefour.fr price"). `false` hides them; `python -m app.jobs.purge --online` deletes them. |
 | `MAX_CONTRIBUTIONS_PER_HOUR` / `MAX_RECEIPTS_PER_HOUR` | `40` / `20` | Per-device limits, counted in the database. |
 | `OFFLINE_MAX_AGE_HOURS` | `72` | Oldest price accepted from an offline report (`observed_at`). |
 | `DEALS_MAX_AGE_HOURS` | `48` | How long an anti-waste deal stays visible after its report or its last confirmation. |

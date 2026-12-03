@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     # --- Sources externes (désactivables hors ligne ou en test) -------------
     enable_openfoodfacts: bool = True
     enable_open_prices: bool = True
+    # Prix relevés sur les sites des enseignes par la tâche des courses (source « online ») :
+    # affichés avec le nom du site. false les masque sans les supprimer.
+    show_online_prices: bool = True
     enable_osm_import: bool = True
     http_user_agent: str = "Pricer/0.11 (github.com/Selimcc/Pricer)"
     # Serveurs Overpass (magasins OpenStreetMap), essayés dans l'ordre ; vide = choix automatique.

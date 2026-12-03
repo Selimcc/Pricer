@@ -122,7 +122,6 @@ def test_other_chains_show_the_nearest_store_of_each_missing_chain(client, facto
     factory.price(p, factory.store("Monoprix", 48.8700, 2.3000), 2.50, days_ago=200)   # trop ancien
     factory.price(p, factory.store("Lidl", 48.7000, 2.8000), 1.50, days_ago=1)         # ~55 km : trop loin
     factory.price(p, factory.store("INTERMARCHE", 48.8500, 2.3000), 1.60, days_ago=1)  # déjà là, près
-    factory.price(p, factory.store("Leclerc", 48.9000, 2.2000), 2.20, days_ago=1, source="online")  # jamais montré
 
     data = client.get(f"/products/{p.ean}/comparison", params=q()).json()
     assert [r["chain"] for r in data["results"]] == ["Intermarché"]

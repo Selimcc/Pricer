@@ -335,3 +335,22 @@ export type PriceHistory = {
   stats: PriceStats | null;
   points: { observed_at: string; price: number; is_promotion: boolean; chain: string; store_name: string; source: string }[];
 };
+
+/** Résultat de l'import des prix relevés sur les sites des enseignes. */
+export type BasketImportResult = {
+  lines: number;
+  offers: number;
+  new_products: number;
+  prices_in_stores: number;
+  skipped: string[];
+  visible_in_app: boolean;
+};
+
+export type WatchlistItem = {
+  ean: string;
+  name: string;
+  brand?: string | null;
+  quantity?: string | null;
+  line?: string | null;
+  last_checked_at?: string | null;
+};

@@ -5,7 +5,7 @@
 
 Community-driven grocery price comparison. Scan a product, see where it is cheapest around you, and find out which store to do your whole shopping list in.
 
-Prices come from the community (dated, geolocated observations with a photo), from supermarket receipts and from the [Open Prices](https://prices.openfoodfacts.org) open data. Stores are real ones imported from OpenStreetMap, anywhere in the world. The app speaks French and English (it follows the phone's language) and shows each price in the currency of the store's country.
+Prices come from the community (dated, geolocated observations with a photo), from supermarket receipts, from the [Open Prices](https://prices.openfoodfacts.org) open data and from the owner's weekly shopping on retailers' websites (labelled as such). Stores are real ones imported from OpenStreetMap, anywhere in the world. The app speaks French and English (it follows the phone's language) and shows each price in the currency of the store's country.
 
 ## Highlights
 
@@ -17,7 +17,7 @@ Prices come from the community (dated, geolocated observations with a photo), fr
 - **Works anywhere, one currency at a time.** Towns are searched worldwide (Photon / OpenStreetMap, plus the French IGN geocoder for postcodes). Each store gets the country it actually sits in from OpenStreetMap boundaries, so stores on both sides of a border (Geneva and Annemasse, Basel and Saint-Louis) keep their own currency; a price is recorded in its store's currency and comparisons, histories and basket totals never add francs to euros. Currencies come from CLDR data, prices are formatted with `Intl`, and API messages follow `Accept-Language`.
 - **Shopping list optimisation.** Estimated total per store, missing products, multi-store split when it is worth it, and equivalent private-label products substituted across retailers.
 - **An installable web app that works in the store.** The same React Native code runs in Safari and Chrome: barcode scanning in WebAssembly, full-resolution photos from the phone's camera, a service worker so the app starts without network, and price reports queued offline then sent with the time they were seen (idempotent retries). Crashes are reported to the API and shown in the admin dashboard.
-- **Production habits on a side project.** Alembic migrations applied during the Vercel build (production only) or at container start, 113 API tests against a real PostGIS database and a real OCR run, an end-to-end suite that drives the production web build in Chrome with a fake camera, a check that every sentence of the app has its English translation, ruff, GitHub Actions for the tests, the typecheck, the web build and the nightly import, Docker Compose, nightly backups and a named Cloudflare tunnel for the home server.
+- **Production habits on a side project.** Alembic migrations applied during the Vercel build (production only) or at container start, 123 API tests against a real PostGIS database and a real OCR run, an end-to-end suite that drives the production web build in Chrome with a fake camera, a check that every sentence of the app has its English translation, ruff, GitHub Actions for the tests, the typecheck, the web build and the nightly import, Docker Compose, nightly backups and a named Cloudflare tunnel for the home server.
 
 ## Features
 
@@ -27,6 +27,7 @@ Prices come from the community (dated, geolocated observations with a photo), fr
 - 90-day price history chart (regular vs promotional prices, usual price)
 - Receipt capture and review: confirm, scan the item, search or skip each line, then publish
 - Shopping list with a "where to shop" comparison
+- Weekly shopping prices: the prices a personal shopping task reads on retailers' websites while filling its basket (human pace, the owner's own account) are posted on the web app's `/import` page and shown with the website's name, in the chain's store nearest to the given area (every store for chains with national prices); products of one shopping line become equivalents
 - Anti-waste deals: short-dated products sold at a discount, reported by the community with the discount, a photo of the sticker and an on-site check, shown for 48 hours after the last "still there" and removed as soon as someone says it is gone; kept out of regular price comparisons
 - Contributor profile with level and confirmations received
 - Prices around your GPS position or around any town in the world you pick (name, or postcode in France), in the local currency

@@ -11,13 +11,13 @@ from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from statistics import median
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.i18n import tr
 from app.models import ObservationVote, PriceObservation, Product, Store
-from app.services import geo
+from app.services import geo, online_prices
 from app.services.quantity import unit_price, unit_price_label
 from app.services.scoring import confidence_for
 
@@ -29,8 +29,9 @@ CLEARANCE = "clearance"
 
 
 def visible():
-    """Filtre des relevés montrables : les prix d'origine « online » ne sont jamais affichés."""
-    return PriceObservation.source != "online"
+    """Filtre des relevés montrables : les prix relevés sur les sites des enseignes (« online »)
+    seulement si SHOW_ONLINE_PRICES est vrai."""
+    return true() if settings.show_online_prices else PriceObservation.source != "online"
 
 
 def shelf_price():
@@ -40,6 +41,8 @@ def shelf_price():
 
 
 def source_label(obs: PriceObservation) -> str:
+    if obs.source == "online":
+        return online_prices.label_for(obs.user_id)  # « Prix carrefour.fr »
     return SOURCE_LABELS.get(obs.source, obs.source)
 
 

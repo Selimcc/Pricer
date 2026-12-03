@@ -8,7 +8,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect } from "react";
-import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, BackHandler, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ErrorBoundary } from "./src/components/ErrorBoundary";
@@ -26,6 +26,7 @@ import { ReceiptScreen } from "./src/screens/ReceiptScreen";
 import { ScannerScreen } from "./src/screens/ScannerScreen";
 import { StoreScreen } from "./src/screens/StoreScreen";
 import { StoresScreen } from "./src/screens/StoresScreen";
+import { ImportScreen } from "./src/screens/ImportScreen";
 import { WelcomeScreen } from "./src/screens/WelcomeScreen";
 import { AppProvider, type Route, type Tab, useApp } from "./src/state";
 import { colors, fonts, radius, space } from "./src/theme";
@@ -76,6 +77,9 @@ function WebFrame({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Page d'import des prix des courses (app web seulement) : https://<app>/import */
+const IMPORT_PAGE = Platform.OS === "web" && typeof window !== "undefined" && /^\/import\/?$/.test(window.location.pathname);
+
 function Root() {
   const { ready, tab, stack, pop, access, apiKey, serverUrl, language } = useApp();
 
@@ -107,6 +111,15 @@ function Root() {
     return (
       <View style={styles.root} key={language}>
         <WelcomeScreen />
+        <ToastView />
+      </View>
+    );
+  }
+
+  if (IMPORT_PAGE) {
+    return (
+      <View style={styles.root} key={language}>
+        <ImportScreen />
         <ToastView />
       </View>
     );

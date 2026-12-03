@@ -95,6 +95,7 @@ export function Button({
   disabled,
   style,
   compact,
+  nativeID,
 }: {
   label: string;
   onPress?: () => void;
@@ -104,10 +105,13 @@ export function Button({
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   compact?: boolean;
+  /** Identifiant de l'élément (id dans la page web) */
+  nativeID?: string;
 }) {
   const v = BUTTONS[variant];
   return (
     <Pressable
+      nativeID={nativeID}
       onPress={onPress}
       disabled={disabled || loading}
       accessibilityRole="button"
